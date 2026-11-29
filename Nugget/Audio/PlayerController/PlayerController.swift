@@ -183,9 +183,7 @@ extension PlayerController {
         playState.send(.stopped)
         NowPlaying.shared.isPlaying = false
         NowPlaying.shared.currentTime = 0
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        nowPlayingInfo.removeAll()
+        updateNowPlayingProgress()
         Task { await PlaybackStateService.shared.stopTracking() }
     }
 
@@ -220,14 +218,6 @@ extension PlayerController {
             NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
         }
 
-        // Keep lock-screen Now Playing session active with incoming track metadata.
-        NowPlaying.shared.isPlaying = true
-        NowPlaying.shared.currentTime = 0
-        if let duration, duration > 0 {
-            NowPlaying.shared.duration = duration
-        }
-        setNowPlayingMetadata(activateSession: false)
-
         let skipStart = await SponsorBlockIntegration.shared.preloadedStartOffset(for: videoId)
         guard NowPlaying.shared.videoId == videoId else {
             Log.player.notice("PlayerController.play discarded: videoId mismatch \(videoId ?? "nil") != \(NowPlaying.shared.videoId ?? "nil")")
@@ -244,6 +234,7 @@ extension PlayerController {
         let isNewSong = prevVideoId != nil && videoId != prevVideoId
 
         desiredPlaying = true
+        assertAudioSession()
         loadedMuxedURL = nil
         loadedVideoOnlyURL = nil
         voWarmedVideoId = nil
@@ -289,7 +280,6 @@ extension PlayerController {
             stop()
             return
         }
-        assertAudioSession()
         if isNewSong {
             await PlaybackStateService.shared.stopTracking()
         }
@@ -297,9 +287,7 @@ extension PlayerController {
         playState.send(.playing)
         NowPlaying.shared.isPlaying = true
         NowPlaying.shared.currentTime = 0
-        if let duration, duration > 0 {
-            NowPlaying.shared.duration = duration
-        }
+        NowPlaying.shared.duration = max(0, duration ?? 0)
         setNowPlayingMetadata()
     }
 
@@ -460,7 +448,6 @@ extension PlayerController {
                         mpv_set_property_string(mpv, "pause", "no")
                         return ["loadfile", url, "replace"].withUnsafeCArg { mpv_command(mpv, $0) }
                     }
-                    self.assertAudioSession()
                 }
             }
 
@@ -488,7 +475,7 @@ extension PlayerController {
         #endif
         mpv_set_option_string(mpv, "audio-exclusive", "no")
 
-        mpv_set_option_string(mpv, "keep-open", "yes")
+        mpv_set_option_string(mpv, "keep-open", "no")
         mpv_set_option_string(mpv, "cache", "yes")
         mpv_set_option_string(mpv, "cache-secs", "120")
         mpv_set_option_string(mpv, "demuxer-max-bytes", "200M")
@@ -577,9 +564,7 @@ extension PlayerController {
                 self.currentVideoId = pendingVideoId
                 self.pendingVideoId = nil
             }
-            if actuallyPlaying {
-                self.assertAudioSession()
-            }
+            self.assertAudioSession()
             self.setNowPlayingMetadata()
             self.applyPendingResumeIfNeeded()
             let checkId = self.currentVideoId
@@ -639,14 +624,7 @@ extension PlayerController {
 
     nonisolated private func handlePlaybackRestart() {
         let flipPending = self.videoFlipAwaitingRestart
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if self.desiredPlaying {
-                self.assertAudioSession()
-            }
-            self.setNowPlayingMetadata()
-            self.updateNowPlayingProgress()
-
+        Task { @MainActor in
             guard flipPending else { return }
             let ok = self.muxedActive && NowPlaying.shared.videoId == self.muxedVideoId
             self.videoFlipAwaitingRestart = false
@@ -682,12 +660,7 @@ extension PlayerController {
                 Task { await PlaybackStateService.shared.stopTracking() }
             }
             if isEof {
-                let willContinue = NowPlaying.shared.isRepeatOn
-                    || NowPlaying.shared.hasNext
-                    || (SettingsStore.shared.autoplaySimilar && videoId != nil)
-                if !willContinue {
-                    self.playState.send(.stopped)
-                }
+                self.playState.send(.stopped)
                 NowPlaying.shared.stopped(videoId: videoId, isEof: true)
             } else if isError {
                 if self.currentVideoId == videoId { self.currentVideoId = nil }
@@ -1116,12 +1089,9 @@ extension PlayerController {
 // MARK: - Now Playing info / lock-screen
 
 extension PlayerController {
-    func setNowPlayingMetadata(activateSession: Bool = true) {
-        if activateSession {
-            assertAudioSession()
-        }
+    func setNowPlayingMetadata() {
+        assertAudioSession()
         let np = NowPlaying.shared
-        let existingArtwork = nowPlayingInfo[MPMediaItemPropertyArtwork]
         nowPlayingInfo.removeAll()
 
         let liveDur = withMpv { mpv in
@@ -1151,15 +1121,13 @@ extension PlayerController {
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-        } else if let existingArtwork {
-            nowPlayingInfo[MPMediaItemPropertyArtwork] = existingArtwork
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
         MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
         Log.player.info(
             "NOW_PLAYING_PUBLISH title='\(np.title)' artist='\(np.artist)' " +
             "duration=\(duration) rate=\(nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] ?? 0) " +
-            "artwork=\(nowPlayingInfo[MPMediaItemPropertyArtwork] != nil) keys=\(nowPlayingInfo.keys.count)"
+            "artwork=\(np.thumbnailUIImage != nil) keys=\(nowPlayingInfo.keys.count)"
         )
     }
 
@@ -1169,7 +1137,6 @@ extension PlayerController {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
-        MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
     }
 
     func updateNowPlayingProgress() {
@@ -1181,27 +1148,35 @@ extension PlayerController {
             return (dur, pos)
         }
         let np = NowPlaying.shared
-        let rawDur = props?.dur ?? 0
-        var rawPos = props?.pos ?? 0
-        let resolvedDur = rawDur > 0 ? rawDur : np.duration
 
+        // When mpv has no duration yet (e.g. between tracks during auto-advance)
+        // still publish the current playback state so the lock screen / notification
+        // panel keeps showing the track instead of disappearing.
+        guard let props, props.dur > 0 else {
+            var info = nowPlayingInfo
+            info[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
+            nowPlayingInfo = info
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
+            return
+        }
+
+        var adjustedProps = props
         if let seek = pendingSeek {
-            if abs(rawPos - seek.target) > 1, Date() < seek.deadline {
-                rawPos = seek.target
+            if abs(adjustedProps.pos - seek.target) > 1, Date() < seek.deadline {
+                adjustedProps.pos = seek.target
             } else {
                 pendingSeek = nil
             }
         }
 
         var info = nowPlayingInfo
-        if resolvedDur > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = resolvedDur
-            np.duration = resolvedDur
-        }
-        if rawPos > 0 || resolvedDur > 0 {
-            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, rawPos)
-            np.currentTime = max(0, rawPos)
-        }
+        info[MPMediaItemPropertyPlaybackDuration] = adjustedProps.dur
+        np.duration = adjustedProps.dur
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = adjustedProps.pos
+        np.currentTime = adjustedProps.pos
         info[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
         info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
         info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
