@@ -249,57 +249,13 @@ final class NowPlaying {
         }
         let song = queueSongs[queueIndex]
         update(with: song)
-        PlayerController.shared.setNowPlayingMetadata(activateSession: false)
         persistQueueState()
 
         currentLoadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             Log.nowPlaying.info("[\(logContext)] Starting playback load for '\(song.title)' (\(song.videoId)), token=\(token)")
             do {
-                if let localURL = await DownloadManager.shared.localURL(for: song.videoId) {
-                    guard self.currentLoadToken == token else { return }
-                    let downloadedTrack = await DownloadManager.shared.track(for: song.videoId)
-                    await PlayerController.shared.play(
-                        url: localURL.absoluteString,
-                        title: song.title,
-                        artist: song.artists.map(\.name).joined(separator: ", "),
-                        videoId: song.videoId,
-                        duration: song.duration > 0 ? TimeInterval(song.duration) : nil,
-                        artists: song.artists,
-                        thumbnailUrl: song.thumbnailUrl,
-                        loadToken: token
-                    )
-                    self.updateVideoAvailability()
-                    if let downloadedTrack {
-                        self.updateAudioQuality(
-                            itag: downloadedTrack.itag,
-                            codec: downloadedTrack.codec,
-                            bitrate: downloadedTrack.bitrate
-                        )
-                    }
-                } else if let cached = await StreamCache.shared.get(videoId: song.videoId) {
-                    guard self.currentLoadToken == token else { return }
-                    await PlayerController.shared.play(
-                        url: cached.streamUrl,
-                        title: cached.title ?? song.title,
-                        artist: cached.author ?? song.artists.map(\.name).joined(separator: ", "),
-                        videoId: song.videoId,
-                        duration: cached.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil } ?? (song.duration > 0 ? TimeInterval(song.duration) : nil),
-                        artists: song.artists,
-                        loudnessDb: cached.loudnessDb,
-                        thumbnailUrl: song.thumbnailUrl,
-                        userAgent: cached.userAgent,
-                        clientName: cached.clientName,
-                        loadToken: token
-                    )
-                    self.updateAudioQuality(
-                        itag: cached.itag,
-                        mimeType: cached.mimeType,
-                        bitrate: cached.bitrate
-                    )
-                } else {
-                    try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, loadToken: token)
-                }
+                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, loadToken: token)
                 guard self.currentLoadToken == token else {
                     Log.nowPlaying.notice("[\(logContext)] Load completed for \(song.videoId) but superseded by newer token \(self.currentLoadToken). Discarding.")
                     return
@@ -327,24 +283,14 @@ final class NowPlaying {
         }
     }
 
-    func update(
-        title: String,
-        artist: String?,
-        videoId: String,
-        album: String? = nil,
-        artists: [YTArtist] = [],
-        thumbnailUrl: String? = nil,
-        audioBadge: String? = nil,
-        is256AAC: Bool = false,
-        knownDuration: TimeInterval = 0
-    ) {
+    func update(title: String, artist: String?, videoId: String, album: String? = nil, artists: [YTArtist] = [], thumbnailUrl: String? = nil, audioBadge: String? = nil, is256AAC: Bool = false) {
         self.isPlaying = true
         self.title = title
         self.artists = artists
         self.artist = cleanArtistDisplay(artist ?? "")
         self.albumTitle = album ?? ""
         self.currentTime = 0
-        self.duration = max(0, knownDuration)
+        self.duration = 0
         self.videoId = videoId
         self.hasVideo = false
         self.isVideoMode = false
@@ -355,6 +301,9 @@ final class NowPlaying {
             self.queueIndex = idx
         }
         startTimer()
+        // Publish to MPNowPlayingInfoCenter immediately so the lock screen
+        // and notification panel show the new track while the stream resolves.
+        PlayerController.shared.setNowPlayingMetadata()
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
         preloadNextTrack()
         CanvasPrefetch.request(videoId: videoId, title: title, artist: self.artist, album: album)
@@ -369,8 +318,7 @@ final class NowPlaying {
             artists: song.artists,
             thumbnailUrl: song.thumbnailUrl,
             audioBadge: song.audioBadge,
-            is256AAC: song.is256AAC ?? false,
-            knownDuration: TimeInterval(max(0, song.duration))
+            is256AAC: song.is256AAC ?? false
         )
     }
 
@@ -422,10 +370,7 @@ final class NowPlaying {
             recoverFromPlaybackFailure(videoId: videoId)
             return
         }
-        let willContinue = isRepeatOn || hasNext || (SettingsStore.shared.autoplaySimilar && videoId != nil)
-        if !willContinue {
-            currentTime = duration
-        }
+        currentTime = duration
         if let finishedId = videoId,
            duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
@@ -460,7 +405,6 @@ final class NowPlaying {
                 self.isShuffleOn = false
                 let first = songs[0]
                 update(with: first)
-                PlayerController.shared.setNowPlayingMetadata(activateSession: false)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
                 self.persistQueueState()
             } catch {
@@ -718,14 +662,8 @@ final class NowPlaying {
 
     @MainActor
     private func timerTick() {
-        let pos = PlayerController.shared.currentTime
-        let dur = PlayerController.shared.duration
-        if pos > 0 || dur > 0 {
-            currentTime = pos
-        }
-        if dur > 0 {
-            duration = dur
-        }
+        currentTime = PlayerController.shared.currentTime
+        duration = PlayerController.shared.duration
         PlayerController.shared.updateNowPlayingProgress()
         SponsorBlockIntegration.shared.tick()
         if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
