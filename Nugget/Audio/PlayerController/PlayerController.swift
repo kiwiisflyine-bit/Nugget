@@ -338,7 +338,7 @@ extension PlayerController {
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
-            updateNowPlayingProgress()
+            setNowPlayingMetadata()
             return
         }
         withMpv { mpv in
@@ -347,8 +347,11 @@ extension PlayerController {
         }
         playState.send(paused ? .paused : .playing)
         NowPlaying.shared.isPlaying = !paused
-        if !paused { assertAudioSession() }
-        updateNowPlayingProgress()
+        if !paused {
+            assertAudioSession()
+            UIApplication.shared.beginReceivingRemoteControlEvents()
+        }
+        setNowPlayingMetadata()
     }
 
     func togglePlayPause() {
@@ -1091,6 +1094,7 @@ extension PlayerController {
 extension PlayerController {
     func setNowPlayingMetadata() {
         assertAudioSession()
+        UIApplication.shared.beginReceivingRemoteControlEvents()
         let np = NowPlaying.shared
         nowPlayingInfo.removeAll()
 
@@ -1137,6 +1141,7 @@ extension PlayerController {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
     }
 
     func updateNowPlayingProgress() {
