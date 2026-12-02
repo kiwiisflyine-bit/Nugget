@@ -7,6 +7,7 @@
 
 import CryptoKit
 import Foundation
+import UIKit
 
 enum SponsorBlock {
     private static let enabledKey = "sponsorBlockEnabled"
@@ -47,7 +48,7 @@ final class SponsorBlockIntegration {
         let found: [Segment]
         if let cached = prefetchedSegments[videoId] {
             found = cached
-        } else if let task = fetchTasks[videoId] {
+        } else if UIApplication.shared.applicationState == .active, let task = fetchTasks[videoId] {
             found = await task.value
         } else {
             return 0
