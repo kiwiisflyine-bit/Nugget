@@ -138,16 +138,22 @@ struct SettingsView: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                             if accountState.isPremiumLoggedIn {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                    .font(.caption)
+                                if accountState.hasPremiumSubscription == false {
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .foregroundColor(.orange)
+                                        .font(.caption)
+                                } else {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                        .font(.caption)
+                                }
                             } else if accountState.isLoggedIn {
                                 Image(systemName: "arrow.triangle.merge")
                                     .foregroundColor(.blue)
                                     .font(.caption)
                             }
                         }
-                        Text(accountState.isPremiumLoggedIn ? accountState.premiumAccountName : (accountState.isLoggedIn ? "Using Primary Account" : "Guest (Not logged in)"))
+                        Text(premiumAccountStatusText)
                             .font(.headline)
                             .lineLimit(1)
                     }
@@ -165,7 +171,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("High-quality audio streaming (256kbps AAC) and offline downloads.")
+                Text(premiumAccountCaptionText)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -174,5 +180,22 @@ struct SettingsView: View {
         } header: {
             Text("YouTube Accounts")
         }
+    }
+
+    private var premiumAccountStatusText: String {
+        if accountState.isPremiumLoggedIn {
+            if accountState.hasPremiumSubscription == false {
+                return "\(accountState.premiumAccountName) (No Premium)"
+            }
+            return accountState.premiumAccountName
+        }
+        return accountState.isLoggedIn ? "Using Primary Account" : "Guest (Not logged in)"
+    }
+
+    private var premiumAccountCaptionText: String {
+        if accountState.isPremiumLoggedIn && accountState.hasPremiumSubscription == false {
+            return "No active YouTube Premium found on this account; playing in standard quality via fallback."
+        }
+        return "High-quality audio streaming (256kbps AAC) and offline downloads."
     }
 }
