@@ -1147,36 +1147,22 @@ extension PlayerController {
             mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos)
             return (dur, pos)
         }
+        guard var props, props.dur > 0 else { return }
         let np = NowPlaying.shared
 
-        // When mpv has no duration yet (e.g. between tracks during auto-advance)
-        // still publish the current playback state so the lock screen / notification
-        // panel keeps showing the track instead of disappearing.
-        guard let props, props.dur > 0 else {
-            var info = nowPlayingInfo
-            info[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
-            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
-            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
-            nowPlayingInfo = info
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-            MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
-            return
-        }
-
-        var adjustedProps = props
         if let seek = pendingSeek {
-            if abs(adjustedProps.pos - seek.target) > 1, Date() < seek.deadline {
-                adjustedProps.pos = seek.target
+            if abs(props.pos - seek.target) > 1, Date() < seek.deadline {
+                props.pos = seek.target
             } else {
                 pendingSeek = nil
             }
         }
 
         var info = nowPlayingInfo
-        info[MPMediaItemPropertyPlaybackDuration] = adjustedProps.dur
-        np.duration = adjustedProps.dur
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = adjustedProps.pos
-        np.currentTime = adjustedProps.pos
+        info[MPMediaItemPropertyPlaybackDuration] = props.dur
+        np.duration = props.dur
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = props.pos
+        np.currentTime = props.pos
         info[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
         info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
         info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
