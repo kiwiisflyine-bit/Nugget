@@ -175,6 +175,20 @@ final class PlaylistDetailViewModel {
             isLoading = false
         }
     }
+
+    func downloadAll(for playlist: PlaylistDetailInfo) {
+        if case .likedSongs = autoRoute, autoSongSort != .recentlyAdded {
+            Task {
+                let ordered = (try? await DatabaseService.shared.fetchAllLikedSongs(sort: .recentlyAdded)) ?? []
+                let songs = ordered.isEmpty
+                    ? Array(playlist.songs.reversed())
+                    : Array(ordered.toSongItems().reversed())
+                DownloadManager.shared.enqueueDownloads(songs: songs)
+            }
+            return
+        }
+        DownloadManager.shared.enqueueDownloads(songs: Array(playlist.songs.reversed()))
+    }
 }
 
 // MARK: - Parser
@@ -494,7 +508,8 @@ struct PlaylistDetailView: View {
         .sheet(isPresented: $showMoreSheet) {
             PlaylistMoreSheet(
                 playlist: playlist,
-                onSync: { Task { await viewModel.load() } }
+                onSync: { Task { await viewModel.load() } },
+                onDownload: { viewModel.downloadAll(for: playlist) }
             )
         }
     }
