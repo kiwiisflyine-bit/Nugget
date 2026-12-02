@@ -301,9 +301,6 @@ final class NowPlaying {
             self.queueIndex = idx
         }
         startTimer()
-        // Publish to MPNowPlayingInfoCenter immediately so the lock screen
-        // and notification panel show the new track while the stream resolves.
-        PlayerController.shared.setNowPlayingMetadata()
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
         preloadNextTrack()
         CanvasPrefetch.request(videoId: videoId, title: title, artist: self.artist, album: album)
