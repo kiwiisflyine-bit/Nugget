@@ -336,13 +336,13 @@ extension PlayerController {
             mpv_set_property_string(
                 mpv,
                 "http-header-fields",
-                "Origin: https://music.youtube.com\r\nReferer: https://music.youtube.com/"
+                "Origin: https://music.youtube.com,Referer: https://music.youtube.com/"
             )
         } else if clientName == "WEB" || clientName == "TVHTML5" || clientName == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" {
             mpv_set_property_string(
                 mpv,
                 "http-header-fields",
-                "Origin: https://www.youtube.com\r\nReferer: https://www.youtube.com/"
+                "Origin: https://www.youtube.com,Referer: https://www.youtube.com/"
             )
         } else {
             mpv_set_property_string(mpv, "http-header-fields", "")
@@ -495,11 +495,10 @@ extension PlayerController {
 
         #if targetEnvironment(simulator)
         mpv_set_option_string(mpv, "hwdec", "no")
-        mpv_set_option_string(mpv, "audio-exclusive", "no")
         #else
         mpv_set_option_string(mpv, "hwdec", "videotoolbox")
-        mpv_set_option_string(mpv, "audio-exclusive", "yes")
         #endif
+        mpv_set_option_string(mpv, "audio-exclusive", "no")
 
         mpv_set_option_string(mpv, "keep-open", "no")
         mpv_set_option_string(mpv, "cache", "yes")
