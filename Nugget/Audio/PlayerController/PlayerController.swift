@@ -495,10 +495,11 @@ extension PlayerController {
 
         #if targetEnvironment(simulator)
         mpv_set_option_string(mpv, "hwdec", "no")
+        mpv_set_option_string(mpv, "audio-exclusive", "no")
         #else
         mpv_set_option_string(mpv, "hwdec", "videotoolbox")
+        mpv_set_option_string(mpv, "audio-exclusive", "yes")
         #endif
-        mpv_set_option_string(mpv, "audio-exclusive", "no")
 
         mpv_set_option_string(mpv, "keep-open", "no")
         mpv_set_option_string(mpv, "cache", "yes")
