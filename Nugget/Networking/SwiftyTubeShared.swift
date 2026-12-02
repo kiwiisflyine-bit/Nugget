@@ -7,6 +7,18 @@
 
 import Foundation
 
+private actor StreamAuthTracker {
+    static let shared = StreamAuthTracker()
+    private var lastSignature: String?
+
+    func shouldClearCache(for signature: String) -> Bool {
+        guard lastSignature != signature else { return false }
+        let hadPrevious = lastSignature != nil
+        lastSignature = signature
+        return hadPrevious
+    }
+}
+
 /// Shared InnerTube client for the music service (replaces `InnerTube.shared`).
 extension InnerTubeClient {
     static let nuggetShared = InnerTubeClient(config: .music)
@@ -18,13 +30,17 @@ extension InnerTubeClient {
     static func updateStreamAuth() async {
         let premiumStore = CookieStore.premium
         let primaryStore = CookieStore.primary
-        if await premiumStore.isLoggedIn() {
-            await streamShared.loadState(from: premiumStore)
-        } else {
-            await streamShared.loadState(from: primaryStore)
-        }
+        let usePremium = await premiumStore.isLoggedIn()
+        let activeStore = usePremium ? premiumStore : primaryStore
+        await streamShared.loadState(from: activeStore)
         await streamShared.syncNuggetLocale()
-        await StreamCache.shared.clear()
+
+        let sapisid = await activeStore.sapisid() ?? ""
+        let country = SettingsStore.shared.contentCountry
+        let signature = "\(usePremium ? "premium" : "primary")|\(sapisid)|\(country)"
+        if await StreamAuthTracker.shared.shouldClearCache(for: signature) {
+            await StreamCache.shared.clear()
+        }
     }
 }
 
