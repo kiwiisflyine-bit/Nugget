@@ -10,6 +10,7 @@ import SwiftUI
 struct PlaylistMoreSheet: View {
     let playlist: PlaylistDetailInfo
     var onSync: (() -> Void)?
+    var onDownload: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var showEditAlert = false
@@ -104,7 +105,11 @@ struct PlaylistMoreSheet: View {
     }
 
     private func downloadAll() {
-        DownloadManager.shared.enqueueDownloads(songs: playlist.songs)
+        if let onDownload {
+            onDownload()
+        } else {
+            DownloadManager.shared.enqueueDownloads(songs: Array(playlist.songs.reversed()))
+        }
     }
 
     private func share() {
