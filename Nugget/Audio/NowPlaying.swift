@@ -2,7 +2,7 @@
 //  NowPlaying.swift
 //  Nugget
 //
-//
+//  
 //
 
 import AVFoundation
@@ -270,10 +270,11 @@ final class NowPlaying {
                     return
                 }
                 Log.nowPlaying.error("[\(logContext)] Failed to resolve or play \(song.title) (\(song.videoId)): \(error.localizedDescription)")
-                PlayerController.shared.stop()
+                PlayerController.shared.endTransitionBackgroundTask()
                 if self.videoId == song.videoId {
                     self.isPlaying = false
                     self.currentTime = 0
+                    PlayerController.shared.setPaused(true)
                 }
             }
             if manageResolvingFlag && self.currentLoadToken == token {
@@ -283,14 +284,24 @@ final class NowPlaying {
         }
     }
 
-    func update(title: String, artist: String?, videoId: String, album: String? = nil, artists: [YTArtist] = [], thumbnailUrl: String? = nil, audioBadge: String? = nil, is256AAC: Bool = false) {
+    func update(
+        title: String,
+        artist: String?,
+        videoId: String,
+        album: String? = nil,
+        duration: TimeInterval = 0,
+        artists: [YTArtist] = [],
+        thumbnailUrl: String? = nil,
+        audioBadge: String? = nil,
+        is256AAC: Bool = false
+    ) {
         self.isPlaying = true
         self.title = title
         self.artists = artists
         self.artist = cleanArtistDisplay(artist ?? "")
         self.albumTitle = album ?? ""
         self.currentTime = 0
-        self.duration = 0
+        self.duration = max(0, duration)
         self.videoId = videoId
         self.hasVideo = false
         self.isVideoMode = false
@@ -304,6 +315,7 @@ final class NowPlaying {
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
         preloadNextTrack()
         CanvasPrefetch.request(videoId: videoId, title: title, artist: self.artist, album: album)
+        PlayerController.shared.setNowPlayingMetadata()
     }
 
     func update(with song: SongItem) {
@@ -312,6 +324,7 @@ final class NowPlaying {
             artist: song.artists.map(\.name).joined(separator: ", "),
             videoId: song.videoId,
             album: song.album,
+            duration: TimeInterval(song.duration),
             artists: song.artists,
             thumbnailUrl: song.thumbnailUrl,
             audioBadge: song.audioBadge,
@@ -367,29 +380,24 @@ final class NowPlaying {
             recoverFromPlaybackFailure(videoId: videoId)
             return
         }
+        currentTime = duration
         if let finishedId = videoId,
            duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
         }
         if isRepeatOn {
-            currentTime = 0
-            isPlaying = true
             repeatCurrent()
             return
         }
         if hasNext {
-            currentTime = 0
-            isPlaying = true
             playNext(automatic: true)
         } else if SettingsStore.shared.autoplaySimilar, let endedVideoId = videoId {
-            currentTime = 0
-            isPlaying = true
             autoplaySimilar(from: endedVideoId)
         } else {
-            currentTime = duration
             isPlaying = false
             stopTimer()
-            PlayerController.shared.updateNowPlayingProgress()
+            PlayerController.shared.updateNowPlayingProgress(force: true)
+            PlayerController.shared.endTransitionBackgroundTask()
             Task { await PlaybackStateService.shared.stopTracking() }
         }
     }
@@ -401,6 +409,7 @@ final class NowPlaying {
                 let songs = radio.songs
                 guard !songs.isEmpty else {
                     isPlaying = false
+                    PlayerController.shared.endTransitionBackgroundTask()
                     return
                 }
                 self.queueSongs = songs
@@ -412,9 +421,10 @@ final class NowPlaying {
                 self.persistQueueState()
             } catch {
                 Log.nowPlaying.error("Autoplay similar failed: \(error)")
-                PlayerController.shared.stop()
                 isPlaying = false
                 currentTime = 0
+                PlayerController.shared.setPaused(true)
+                PlayerController.shared.endTransitionBackgroundTask()
             }
         }
     }
@@ -439,10 +449,11 @@ final class NowPlaying {
             Log.nowPlaying.notice(
                 "Stream failed for \(videoId) (progressed=\(progressed), attempts=\(activeWindow.count)); stopping recovery loop"
             )
-            PlayerController.shared.stop()
+            PlayerController.shared.endTransitionBackgroundTask()
             if self.videoId == videoId {
                 isPlaying = false
                 currentTime = 0
+                PlayerController.shared.setPaused(true)
             }
             return
         }
@@ -459,10 +470,11 @@ final class NowPlaying {
                 _ = await MainActor.run { self.recentFailures.removeValue(forKey: videoId) }
             } catch {
                 Log.nowPlaying.error("Mid-play recovery failed: \(error)")
-                PlayerController.shared.stop()
+                PlayerController.shared.endTransitionBackgroundTask()
                 if self.videoId == videoId {
                     isPlaying = false
                     currentTime = 0
+                    PlayerController.shared.setPaused(true)
                 }
             }
         }
