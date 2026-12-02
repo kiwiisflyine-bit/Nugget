@@ -557,7 +557,7 @@ extension PlayerController {
             mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &unpause)
             mpv_get_property(mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag)
         }
-        let actuallyPlaying = desiredPlaying ? true : (pauseFlag == 0)
+        let actuallyPlaying = pauseFlag == 0
         let pendingVideoId = self.pendingVideoId
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -599,12 +599,17 @@ extension PlayerController {
             let isPaused = pausedFlag != 0
             Task { @MainActor in
                 guard self.currentVideoId != nil || self.pendingVideoId != nil else { return }
-                if !isPaused || !self.desiredPlaying {
-                    let playing = !isPaused
-                    self.playState.send(playing ? .playing : .paused)
-                    NowPlaying.shared.isPlaying = playing
-                    self.setNowPlayingMetadata()
+                if isPaused, self.desiredPlaying {
+                    _ = self.withMpv { mpv in
+                        var unpause: Int32 = 0
+                        return mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &unpause)
+                    }
+                    return
                 }
+                let playing = !isPaused
+                self.playState.send(playing ? .playing : .paused)
+                NowPlaying.shared.isPlaying = playing
+                self.setNowPlayingMetadata()
             }
         } else if name == "video-params/w", prop.format == MPV_FORMAT_INT64 {
             let width: Int64 = prop.data?.load(as: Int64.self) ?? 0
@@ -1017,6 +1022,8 @@ extension PlayerController {
                 try session.setCategory(.playback, mode: .default, policy: .longFormAudio)
             }
             try session.setActive(true)
+        } catch let nsError as NSError where nsError.code == 560557684 {
+            Log.player.debug("Audio session activation deferred by iOS (code=560557684)")
         } catch {
             Log.player.error("Failed to assert audio session: \(error)")
         }
@@ -1106,10 +1113,11 @@ extension PlayerController {
 
 extension PlayerController {
     func setNowPlayingMetadata() {
+        let np = NowPlaying.shared
+        guard np.videoId != nil || !np.title.isEmpty else { return }
         assertAudioSession()
         UIApplication.shared.beginReceivingRemoteControlEvents()
-        let np = NowPlaying.shared
-        let effectivePlaying = desiredPlaying ? true : np.isPlaying
+        let playing = playState.value == .playing && np.isPlaying
         nowPlayingInfo.removeAll()
 
         let liveDur = withMpv { mpv in
@@ -1130,7 +1138,7 @@ extension PlayerController {
         nowPlayingInfo[MPMediaItemPropertyTitle] = np.title
         nowPlayingInfo[MPMediaItemPropertyArtist] = np.artist
         nowPlayingInfo[MPMediaItemPropertyAlbumTitle] = np.albumTitle
-        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = effectivePlaying ? 1 : 0
+        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1 : 0
         nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         nowPlayingInfo[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1
         if duration > 0 { nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration }
@@ -1141,7 +1149,7 @@ extension PlayerController {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
-        MPNowPlayingInfoCenter.default().playbackState = effectivePlaying ? .playing : .paused
+        MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
         Log.player.info(
             "NOW_PLAYING_PUBLISH title='\(np.title)' artist='\(np.artist)' " +
             "duration=\(duration) rate=\(nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] ?? 0) " +
@@ -1151,14 +1159,17 @@ extension PlayerController {
 
     func updateNowPlayingArtwork() {
         let np = NowPlaying.shared
+        guard np.videoId != nil || !np.title.isEmpty else { return }
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
-        MPNowPlayingInfoCenter.default().playbackState = (desiredPlaying || np.isPlaying) ? .playing : .paused
+        MPNowPlayingInfoCenter.default().playbackState = (playState.value == .playing && np.isPlaying) ? .playing : .paused
     }
 
     func updateNowPlayingProgress() {
+        let np = NowPlaying.shared
+        guard np.videoId != nil || !np.title.isEmpty else { return }
         let props: (dur: Double, pos: Double)? = withMpv { mpv in
             var dur = Double(0)
             mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
@@ -1167,8 +1178,7 @@ extension PlayerController {
             return (dur, pos)
         }
         guard var props, props.dur > 0 else { return }
-        let np = NowPlaying.shared
-        let effectivePlaying = desiredPlaying ? true : np.isPlaying
+        let playing = playState.value == .playing && np.isPlaying
 
         if let seek = pendingSeek {
             if abs(props.pos - seek.target) > 1, Date() < seek.deadline {
@@ -1183,12 +1193,12 @@ extension PlayerController {
         np.duration = props.dur
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = props.pos
         np.currentTime = props.pos
-        info[MPNowPlayingInfoPropertyPlaybackRate] = effectivePlaying ? 1 : 0
+        info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1 : 0
         info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
         info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
         nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = effectivePlaying ? .playing : .paused
+        MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
     }
 }
 
