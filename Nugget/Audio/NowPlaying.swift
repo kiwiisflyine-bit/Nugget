@@ -444,11 +444,13 @@ final class NowPlaying {
         let activeWindow = (recentFailures[videoId] ?? []).filter {
             now.timeIntervalSince($0) < Self.recoveryWindowSeconds
         }
-        if !progressed || activeWindow.count >= Self.maxRecoveryAttempts {
+        let maxAttempts = progressed ? Self.maxRecoveryAttempts : 1
+        if activeWindow.count >= maxAttempts {
             recentFailures[videoId] = activeWindow + [now]
             Log.nowPlaying.notice(
                 "Stream failed for \(videoId) (progressed=\(progressed), attempts=\(activeWindow.count)); stopping recovery loop"
             )
+            Task { await StreamCache.shared.remove(videoId: videoId) }
             PlayerController.shared.endTransitionBackgroundTask()
             if self.videoId == videoId {
                 isPlaying = false
