@@ -2,7 +2,7 @@
 //  NowPlaying.swift
 //  Nugget
 //
-//  
+//
 //
 
 import AVFoundation
@@ -367,20 +367,26 @@ final class NowPlaying {
             recoverFromPlaybackFailure(videoId: videoId)
             return
         }
-        currentTime = duration
         if let finishedId = videoId,
            duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
         }
         if isRepeatOn {
+            currentTime = 0
+            isPlaying = true
             repeatCurrent()
             return
         }
         if hasNext {
+            currentTime = 0
+            isPlaying = true
             playNext(automatic: true)
         } else if SettingsStore.shared.autoplaySimilar, let endedVideoId = videoId {
+            currentTime = 0
+            isPlaying = true
             autoplaySimilar(from: endedVideoId)
         } else {
+            currentTime = duration
             isPlaying = false
             stopTimer()
             PlayerController.shared.updateNowPlayingProgress()
