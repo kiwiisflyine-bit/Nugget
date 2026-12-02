@@ -82,12 +82,14 @@ final class CanvasPlayerPreloader {
     private var readinessObservation: NSKeyValueObservation?
 
     func preload(url: URL) {
+        guard UIApplication.shared.applicationState == .active else { return }
         guard prerollURL != url else { return }
         let player = player(for: url)
         prerollURL = url
         readinessObservation = player.observe(\.status, options: [.initial, .new]) { [weak self, weak player] _, _ in
             Task { @MainActor [weak self, weak player] in
                 guard let self, let player,
+                      UIApplication.shared.applicationState == .active,
                       preparedURL == url, preparedPlayer === player,
                       prerollURL == url, player.status == .readyToPlay
                 else { return }
@@ -107,6 +109,8 @@ final class CanvasPlayerPreloader {
         looper = nil
         let player = AVQueuePlayer()
         player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.audiovisualBackgroundPlaybackPolicy = .pauses
         player.preventsDisplaySleepDuringVideoPlayback = false
         let item = AVPlayerItem(url: url)
         looper = AVPlayerLooper(player: player, templateItem: item)
@@ -193,7 +197,7 @@ private final class Coordinator {
     func update(url: URL, isPlaying: Bool) {
         self.isPlaying = isPlaying
         if currentURL != url { rebuild(url: url) }
-        if isPlaying {
+        if isPlaying, UIApplication.shared.applicationState == .active {
             player?.play()
         } else {
             player?.pause()
@@ -225,6 +229,8 @@ private final class Coordinator {
                 onFirstFrame()
             }
         }
-        if isPlaying { player.play() }
+        if isPlaying, UIApplication.shared.applicationState == .active {
+            player.play()
+        }
     }
 }
