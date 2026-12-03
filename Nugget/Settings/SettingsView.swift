@@ -138,9 +138,21 @@ struct SettingsView: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                             if accountState.isPremiumLoggedIn {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                    .font(.caption)
+                                switch accountState.premiumStatus {
+                                case .active:
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                        .font(.caption)
+                                case .checking:
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                case .none:
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                        .font(.caption)
+                                case .unknown:
+                                    EmptyView()
+                                }
                             } else if accountState.isLoggedIn {
                                 Image(systemName: "arrow.triangle.merge")
                                     .foregroundColor(.blue)
@@ -165,9 +177,15 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("High-quality audio streaming (256kbps AAC) and offline downloads.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                if accountState.isPremiumLoggedIn, accountState.premiumStatus == .none {
+                    Text("No premium found. Automatically falling back to normal quality audio.")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                } else {
+                    Text("High-quality audio streaming (256kbps AAC) and offline downloads.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)
