@@ -184,7 +184,8 @@ actor PlaybackManager {
         request.options.audioQuality = SettingsStore.shared.audioQuality
         await InnerTubeClient.updateStreamAuth()
 
-        if request.options.audioQuality == .aac256 {
+        let allow256AAC = await MainActor.run { AccountSheetState.shared.premiumStatus != .none }
+        if request.options.audioQuality == .aac256, allow256AAC {
             request.chain = ClientFallbackChain.aac256Chain
             do {
                 return try await StreamFallback.resolveVideo(
@@ -277,8 +278,11 @@ actor PlaybackManager {
         request.options.downloadQuality = SettingsStore.shared.downloadQuality
         await InnerTubeClient.updateStreamAuth()
 
-        let wants256AAC = (forDownload && request.options.downloadQuality == .aac256)
-            || (!forDownload && request.options.audioQuality == .aac256)
+        let allow256AAC = await MainActor.run { AccountSheetState.shared.premiumStatus != .none }
+        let wants256AAC = allow256AAC && (
+            (forDownload && request.options.downloadQuality == .aac256)
+                || (!forDownload && request.options.audioQuality == .aac256)
+        )
 
         if wants256AAC {
             request.chain = ClientFallbackChain.aac256Chain
