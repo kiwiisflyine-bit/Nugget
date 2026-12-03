@@ -9,6 +9,11 @@ import SwiftUI
 
 struct PlayerSettingsView: View {
     @Environment(\.settingsStore) private var settings
+    @State private var accountState = AccountSheetState.shared
+
+    private var lacksPremium: Bool {
+        accountState.isPremiumLoggedIn && accountState.premiumStatus == .none
+    }
 
     var body: some View {
         @Bindable var settings = settings
@@ -58,10 +63,20 @@ struct PlayerSettingsView: View {
 
             Section {
                 SettingsPickerRow("Audio Quality", icon: "waveform", selection: $settings.audioQuality)
+                    .onChange(of: settings.audioQuality) { _, newValue in
+                        if lacksPremium, newValue == .aac256 {
+                            settings.audioQuality = .auto
+                        }
+                    }
                 SettingsToggleRow("Audio Normalization", icon: "speaker.wave.2", isOn: $settings.audioNormalization)
                 SettingsToggleRow("Gapless Playback", icon: "arrow.right.arrow.left", isOn: $settings.gaplessPlayback)
             } header: {
                 Text("Audio")
+            } footer: {
+                if lacksPremium {
+                    Text("No premium found on the Premium Stream Account. Automatically using normal quality audio.")
+                        .foregroundStyle(.orange)
+                }
             }
 
             Section {
