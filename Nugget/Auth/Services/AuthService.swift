@@ -54,7 +54,6 @@ actor AuthService {
             await innerTube.loadState(from: targetStore)
             await InnerTubeClient.updateStreamAuth()
         case .premium:
-            await InnerTubeClient.resetPremiumEntitlement()
             await InnerTubeClient.updateStreamAuth()
         }
     }
@@ -90,7 +89,6 @@ actor AuthService {
             await innerTube.loadState(from: targetStore)
             await InnerTubeClient.updateStreamAuth()
         case .premium:
-            await InnerTubeClient.resetPremiumEntitlement()
             await InnerTubeClient.updateStreamAuth()
         }
     }
