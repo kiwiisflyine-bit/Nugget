@@ -1,6 +1,6 @@
 //
 //  ContentView.swift
-//  Nugget
+//  Nugget.
 //
 //  Created on 28/06/2026.
 //
