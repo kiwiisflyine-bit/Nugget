@@ -182,6 +182,33 @@ public extension InnerTubeClient {
         return info
     }
 
+    /// Probes `/player` with `webMusic` on a standard track to verify whether
+    /// the signed-in account receives `itag 141` (256kbps AAC).
+    func probePremium256AAC(
+        providers: StreamResolveProviders = .none,
+        probeVideoId: String = "kJQP7kiw5Fk"
+    ) async -> Bool? {
+        let client = YouTubeClient.webMusic
+        let sigTs = client.useSignatureTimestamp ? await providers.signatureTimestamp?() : nil
+        let poToken = client.useWebPoTokens ? await providers.poTokenProvider?(probeVideoId)?.playerRequestPoToken : nil
+        do {
+            let response: PlayerResponse = try await playerResponse(
+                videoId: probeVideoId,
+                client: client,
+                options: PlayerRequestOptions(signatureTimestamp: sigTs, poToken: poToken)
+            )
+            guard response.playabilityStatus?.status == "OK",
+                  let adaptive = response.streamingData?.adaptiveFormats,
+                  !adaptive.isEmpty else {
+                return nil
+            }
+            return adaptive.contains { $0.itag == 141 }
+        } catch {
+            SwiftyTubeLog.debug("probePremium256AAC failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     static func extractAccountInfo(from json: [String: Any]) -> AccountInfo {
         guard let actions = json["actions"] as? [[String: Any]],
               let first = actions.first,
@@ -202,8 +229,56 @@ public extension InnerTubeClient {
             email: email,
             channelHandle: handle,
             thumbnailUrl: InnerTubeJSON.lastThumbnailURL(thumbnails),
-            channelId: channelAccountId(in: activeAccount)
+            channelId: channelAccountId(in: activeAccount),
+            isPremium: detectPremiumStatus(in: json, menu: multiPageMenu)
         )
+    }
+
+    private static func detectPremiumStatus(in json: [String: Any], menu: [String: Any]) -> Bool? {
+        if let sections = menu["sections"] as? [[String: Any]] {
+            for section in sections {
+                guard let items = (section["multiPageMenuSectionRenderer"] as? [String: Any])?["items"] as? [[String: Any]] else {
+                    continue
+                }
+                for item in items {
+                    guard let link = item["compactLinkRenderer"] as? [String: Any] else { continue }
+                    let title = (InnerTubeJSON.runsText(link["title"] as? [String: Any]) ?? "").lowercased()
+                    let nav = link["navigationEndpoint"] as? [String: Any]
+                    let browseId = (nav?["browseEndpoint"] as? [String: Any])?["browseId"] as? String ?? ""
+                    let url = ((nav?["urlEndpoint"] as? [String: Any])?["url"] as? String ?? "").lowercased()
+                    let iconType = ((link["icon"] as? [String: Any])?["iconType"] as? String ?? "").uppercased()
+
+                    if url.contains("music_premium")
+                        || browseId == "FEmusic_unlimited"
+                        || title.contains("get music premium")
+                        || title.contains("try music premium")
+                        || title.contains("get youtube premium") {
+                        return false
+                    }
+                    if iconType == "PAID_MEMBERSHIP"
+                        || title.contains("paid membership")
+                        || title.contains("premium benefit") {
+                        return true
+                    }
+                }
+            }
+        }
+
+        if let context = json["responseContext"] as? [String: Any],
+           let tracking = context["serviceTrackingParams"] as? [[String: Any]] {
+            for entry in tracking {
+                guard let params = entry["params"] as? [[String: Any]] else { continue }
+                for param in params {
+                    guard let key = param["key"] as? String,
+                          let value = param["value"] as? String else { continue }
+                    if key == "yt_music_premium" || key == "is_premium" {
+                        if value == "1" || value.lowercased() == "true" { return true }
+                        if value == "0" || value.lowercased() == "false" { return false }
+                    }
+                }
+            }
+        }
+        return nil
     }
 
     /// The account header links the viewer's own channel. Its nesting varies
