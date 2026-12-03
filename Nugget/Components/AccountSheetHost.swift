@@ -20,9 +20,17 @@ final class AccountSheetState {
     var isLoginSheetPresented = false
     let loginModel = LoginViewModel(sessionKind: .primary)
 
+    enum PremiumStatus: Equatable {
+        case unknown
+        case checking
+        case active
+        case none
+    }
+
     // Premium Stream Account (256kbps Audio)
     var premiumAccountName = "Guest"
     var premiumAccountImageUrl: String?
+    var premiumStatus: PremiumStatus = .unknown
     var isPremiumLoginSheetPresented = false
     let premiumLoginModel = LoginViewModel(sessionKind: .premium)
 
@@ -42,6 +50,9 @@ final class AccountSheetState {
         await loginModel.restoreSessionIfPresent()
         await premiumLoginModel.restoreSessionIfPresent()
         await InnerTubeClient.updateStreamAuth()
+        if isPremiumLoggedIn, premiumStatus == .unknown {
+            await fetchPremiumAccountInfo()
+        }
     }
 
     func fetchAccountInfo() async {
@@ -88,6 +99,9 @@ final class AccountSheetState {
     func fetchPremiumAccountInfo() async {
         guard premiumLoginModel.isLoggedIn, !isFetchingPremiumInfo else { return }
         isFetchingPremiumInfo = true
+        if premiumStatus == .unknown {
+            premiumStatus = .checking
+        }
         defer { isFetchingPremiumInfo = false }
         let client = InnerTubeClient(config: .music)
         await client.loadState(from: premiumStore)
@@ -97,6 +111,7 @@ final class AccountSheetState {
                 info = try await client.accountInfo()
             } catch {
                 Log.loginViewModel.error("fetchPremiumAccountInfo: attempt \(attempt) failed: \(error)")
+                if premiumStatus == .checking { premiumStatus = .unknown }
                 return
             }
             let knownName = !info.name.isEmpty && info.name != "Guest"
@@ -105,17 +120,49 @@ final class AccountSheetState {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     continue
                 }
+                if premiumStatus == .checking { premiumStatus = .unknown }
                 return
             }
             premiumAccountName = info.name
             if let url = info.thumbnailUrl {
                 premiumAccountImageUrl = url
-                return
             }
+            await resolvePremiumStatus(info: info, using: client)
             if premiumAccountImageUrl != nil || attempt == 3 {
                 return
             }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
+    private func resolvePremiumStatus(info: AccountInfo, using client: InnerTubeClient) async {
+        if let explicit = info.isPremium {
+            applyPremiumStatus(explicit ? .active : .none)
+            return
+        }
+        guard premiumStatus == .unknown || premiumStatus == .checking else { return }
+        premiumStatus = .checking
+        if let probed = await client.probePremium256AAC(providers: .nuggetLive) {
+            applyPremiumStatus(probed ? .active : .none)
+        } else {
+            premiumStatus = .unknown
+        }
+    }
+
+    private func applyPremiumStatus(_ status: PremiumStatus) {
+        premiumStatus = status
+        guard status == .none else { return }
+        let settings = SettingsStore.shared
+        var cleared = false
+        if settings.audioQuality == .aac256 {
+            settings.audioQuality = .auto
+            cleared = true
+        }
+        if settings.downloadQuality == .aac256 {
+            settings.downloadQuality = .auto
+            if !cleared {
+                Task { await StreamCache.shared.clear() }
+            }
         }
     }
 
@@ -133,6 +180,7 @@ final class AccountSheetState {
     func handlePremiumLoginChange(_ loggedIn: Bool) {
         if loggedIn {
             isPremiumLoginSheetPresented = false
+            premiumStatus = .checking
             Task {
                 await InnerTubeClient.updateStreamAuth()
                 await fetchPremiumAccountInfo()
@@ -156,6 +204,7 @@ final class AccountSheetState {
         WebLoginController.clearWebsiteData(for: .premium)
         premiumAccountName = "Guest"
         premiumAccountImageUrl = nil
+        premiumStatus = .unknown
         Task {
             await InnerTubeClient.updateStreamAuth()
         }
@@ -221,6 +270,7 @@ struct LoginSheetHost: ViewModifier {
             .onChange(of: premiumLoginModel.isLoggedIn) { _, loggedIn in
                 if loggedIn {
                     state.isPremiumLoginSheetPresented = false
+                    state.premiumStatus = .checking
                     Task {
                         await InnerTubeClient.updateStreamAuth()
                         await state.fetchPremiumAccountInfo()
