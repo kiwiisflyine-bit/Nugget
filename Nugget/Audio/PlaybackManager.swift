@@ -184,9 +184,7 @@ actor PlaybackManager {
         request.options.audioQuality = SettingsStore.shared.audioQuality
         await InnerTubeClient.updateStreamAuth()
 
-        let canAttempt256 = (await InnerTubeClient.isStreamAuthUsingPremium())
-            || (await CookieStore.primary.isLoggedIn())
-        if request.options.audioQuality == .aac256 && canAttempt256 {
+        if request.options.audioQuality == .aac256 {
             request.chain = ClientFallbackChain.aac256Chain
             do {
                 return try await StreamFallback.resolveVideo(
@@ -195,11 +193,8 @@ actor PlaybackManager {
                     providers: .nuggetLive
                 )
             } catch {
-                Log.playbackManager.notice(
-                    "256AAC video chain failed for \(videoId) (\(error.localizedDescription)); falling back to preferred chain"
-                )
+                Log.playbackManager.notice("256AAC video chain failed for \(videoId) (\(error.localizedDescription)); falling back to preferred chain")
                 request.chain = ClientFallbackChain.preferred
-                request.options.audioQuality = .auto
                 return try await StreamFallback.resolveVideo(
                     request,
                     using: client,
@@ -207,9 +202,6 @@ actor PlaybackManager {
                 )
             }
         } else {
-            if request.options.audioQuality == .aac256 {
-                request.options.audioQuality = .auto
-            }
             request.chain = ClientFallbackChain.preferred
             return try await StreamFallback.resolveVideo(
                 request,
@@ -285,100 +277,33 @@ actor PlaybackManager {
         request.options.downloadQuality = SettingsStore.shared.downloadQuality
         await InnerTubeClient.updateStreamAuth()
 
-        let usingPremiumAuth = await InnerTubeClient.isStreamAuthUsingPremium()
-        let primaryLoggedIn = await CookieStore.primary.isLoggedIn()
-        let canAttempt256 = usingPremiumAuth || primaryLoggedIn
         let wants256AAC = (forDownload && request.options.downloadQuality == .aac256)
             || (!forDownload && request.options.audioQuality == .aac256)
 
-        if wants256AAC && canAttempt256 {
-            request.chain = [
-                FallbackClient(client: .webMusic, skipValidation: false),
-                FallbackClient(client: .webRemix, skipValidation: false)
-            ]
+        if wants256AAC {
+            request.chain = ClientFallbackChain.aac256Chain
             do {
-                let result = try await StreamFallback.resolveFirstValid(
+                return try await StreamFallback.resolveFirstValid(
                     request,
                     using: InnerTubeClient.streamShared,
                     providers: .nuggetLive
                 )
-                let is256 = result.itag == 141
-                    || AudioQualityBadgeHelper.is256AAC(
-                        itag: result.itag,
-                        mimeType: result.mimeType,
-                        bitrate: result.bitrate
-                    )
-                if is256 {
-                    if usingPremiumAuth {
-                        await InnerTubeClient.markCurrentPremiumEntitlement(true)
-                        await MainActor.run {
-                            AccountSheetState.shared.hasPremiumSubscription = true
-                        }
-                    }
-                    return result
-                }
-                Log.playbackManager.notice(
-                    "256AAC chain returned non-256 itag=\(result.itag) for \(videoId); falling back to standard chain"
-                )
             } catch {
-                Log.playbackManager.notice(
-                    "256AAC chain had no stream for \(videoId) (\(error.localizedDescription)); falling back to standard chain"
+                Log.playbackManager.notice("256AAC chain had no stream for \(videoId) (\(error.localizedDescription)); falling back to standard chain")
+                request.chain = forDownload ? ClientFallbackChain.forDownload : ClientFallbackChain.preferred
+                return try await StreamFallback.resolveFirstValid(
+                    request,
+                    using: InnerTubeClient.streamShared,
+                    providers: .nuggetLive
                 )
             }
-
-            await StreamCache.shared.remove(videoId: videoId)
-            if usingPremiumAuth {
-                let verified = await InnerTubeClient.probePremiumEntitlement()
-                if verified == false {
-                    await InnerTubeClient.updateStreamAuth()
-                    await MainActor.run {
-                        AccountSheetState.shared.hasPremiumSubscription = false
-                    }
-                }
-            }
-            return try await resolveStandardStream(request: request, forDownload: forDownload)
-        }
-
-        if wants256AAC {
-            return try await resolveStandardStream(request: request, forDownload: forDownload)
-        }
-
-        request.chain = forDownload ? ClientFallbackChain.forDownload : ClientFallbackChain.preferred
-        do {
-            return try await StreamFallback.resolveFirstValid(
-                request,
-                using: InnerTubeClient.streamShared,
-                providers: .nuggetLive
-            )
-        } catch {
-            guard usingPremiumAuth else { throw error }
-            Log.playbackManager.notice("Stream failed with premium account for \(videoId); falling back to primary/guest")
-            await InnerTubeClient.markCurrentPremiumEntitlement(false)
-            await InnerTubeClient.updateStreamAuth()
-            await MainActor.run {
-                AccountSheetState.shared.hasPremiumSubscription = false
-            }
+        } else {
+            request.chain = forDownload ? ClientFallbackChain.forDownload : ClientFallbackChain.preferred
             return try await StreamFallback.resolveFirstValid(
                 request,
                 using: InnerTubeClient.streamShared,
                 providers: .nuggetLive
             )
         }
-    }
-
-    private func resolveStandardStream(request: StreamResolveRequest, forDownload: Bool) async throws -> PlaybackResult {
-        var fallbackRequest = request
-        fallbackRequest.chain = forDownload ? ClientFallbackChain.forDownload : ClientFallbackChain.preferred
-        if fallbackRequest.options.audioQuality == .aac256 {
-            fallbackRequest.options.audioQuality = .auto
-        }
-        if fallbackRequest.options.downloadQuality == .aac256 {
-            fallbackRequest.options.downloadQuality = .high
-        }
-        return try await StreamFallback.resolveFirstValid(
-            fallbackRequest,
-            using: InnerTubeClient.streamShared,
-            providers: .nuggetLive
-        )
     }
 }
