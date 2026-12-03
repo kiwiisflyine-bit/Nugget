@@ -8,8 +8,13 @@ import SwiftUI
 struct DownloadSettingsView: View {
     @Environment(\.settingsStore) private var settings
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @State private var accountState = AccountSheetState.shared
     @State private var storageBytes: Int64 = 0
     @State private var trackCount = 0
+
+    private var lacksPremium: Bool {
+        accountState.isPremiumLoggedIn && accountState.premiumStatus == .none
+    }
 
     private var storageLabel: String {
         ByteCountFormatter.string(fromByteCount: storageBytes, countStyle: .file)
@@ -27,13 +32,23 @@ struct DownloadSettingsView: View {
 
             Section {
                 SettingsPickerRow("Download Quality", icon: "waveform", selection: $settings.downloadQuality)
+                    .onChange(of: settings.downloadQuality) { _, newValue in
+                        if lacksPremium, newValue == .aac256 {
+                            settings.downloadQuality = .auto
+                        }
+                    }
                 SettingsToggleRow("Wi-Fi Only", icon: "wifi", isOn: $settings.wifiOnlyDownloads)
                 SettingsToggleRow("Auto-Download on Like", icon: "heart.fill", isOn: $settings.autoDownloadOnLike)
                 SettingsToggleRow("Auto-Download New Episodes", icon: "antenna.radiowaves.left.and.right", isOn: $settings.autoDownloadNewEpisodes)
             } header: {
                 Text("Preferences")
             } footer: {
-                Text("Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data.")
+                if lacksPremium {
+                    Text("No premium found on the Premium Stream Account. Automatically using normal quality for downloads.")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data.")
+                }
             }
         }
         .navigationTitle("Download Settings")
