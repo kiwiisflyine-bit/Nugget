@@ -1,6 +1,6 @@
 //
 //  LyricsManager.swift
-//  Nugget
+//  Nugget.
 //
 //  
 //
