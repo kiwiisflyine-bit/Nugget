@@ -54,9 +54,18 @@ struct LyricsView<ProgressSlider: View>: View {
         isLightTheme ? Color.black.opacity(0.65) : Color.white.opacity(0.65)
     }
 
-    private var isLiked: Bool {
-        guard let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil else { return false }
-        return likeStore.isLiked(videoId: song.videoId)
+    private var currentSong: SongItem? {
+        np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil
+    }
+
+    private var isYouTubeLiked: Bool {
+        guard let song = currentSong else { return false }
+        return likeStore.isYouTubeLiked(videoId: song.videoId)
+    }
+
+    private var isSpotifyLiked: Bool {
+        guard let song = currentSong else { return false }
+        return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
 
     var body: some View {
@@ -215,9 +224,6 @@ struct LyricsView<ProgressSlider: View>: View {
         scrollToActive()
     }
 
-    /// Centers the active line via the proxy only — writing the
-    /// scrollPosition binding here would top-align the line and fight the
-    /// center anchor.
     private func scrollToActive() {
         guard lines.indices.contains(activeIndex) else { return }
         let targetID = lines[activeIndex].id
@@ -247,8 +253,6 @@ struct LyricsView<ProgressSlider: View>: View {
 
     // MARK: - Interval Indicator (instrumental gaps)
 
-    /// A lyric line plus its interval ring, which only exists in the hierarchy
-    /// while playback is actually inside the gap.
     private func lyricsLineRow(index: Int, line: LyricLine) -> some View {
         let gap = instrumentalGaps.last(where: { $0.afterIndex == index })
         let showRing = settings.showIntervalIndicator && gap != nil && isVisibleInGap(gap!)
@@ -287,8 +291,6 @@ struct LyricsView<ProgressSlider: View>: View {
         .animation(.easeInOut(duration: 0.2), value: showRing)
     }
 
-    /// Accent color for solid backgrounds; foreground ink on tinted / blur
-    /// album art backgrounds.
     private var intervalIndicatorColor: Color {
         switch settings.playerBackgroundStyle {
         case .solid:
@@ -298,23 +300,17 @@ struct LyricsView<ProgressSlider: View>: View {
         }
     }
 
-    /// The romanized variant for a line, when the toggle is on and one exists.
     private func romanization(for index: Int) -> String? {
         guard settings.romanizeCurrentTrack,
               romanizedLines.indices.contains(index) else { return nil }
         return romanizedLines[index]
     }
 
-    /// Blank / ♪-only timestamped lines declare instrumental spans.
     private static func isInstrumentalMarker(_ line: LyricLine) -> Bool {
         line.text.trimmingCharacters(in: CharacterSet(charactersIn: "♪*· "))
             .isEmpty
     }
 
-    /// Mirrors Metrolist's updateMergedList: an interval ring is created only
-    /// from positive evidence — a blank interlude marker whose timestamp says
-    /// the words already ended. Nothing is estimated, so the ring never shows
-    /// over actual singing.
     private func detectGaps(in all: [LyricLine]) -> [InstrumentalGap] {
         var displayIndices = [Int?](repeating: nil, count: all.count)
         var displayCount = 0
@@ -327,7 +323,6 @@ struct LyricsView<ProgressSlider: View>: View {
         for (i, marker) in all.enumerated() {
             guard Self.isInstrumentalMarker(marker), let gapStart = marker.startTime else { continue }
 
-            // Attach to the nearest preceding vocal line; intro markers have none.
             var afterIndex: Int?
             var j = i - 1
             while j >= 0, afterIndex == nil {
@@ -336,7 +331,6 @@ struct LyricsView<ProgressSlider: View>: View {
             }
             guard let afterIndex else { continue }
 
-            // The break ends when the next lyrics start.
             var nextStart: TimeInterval?
             var k = i + 1
             while k < all.count, nextStart == nil {
@@ -350,7 +344,6 @@ struct LyricsView<ProgressSlider: View>: View {
         return gaps
     }
 
-    /// The ring disappears slightly before vocals resume, like Metrolist's -650ms.
     private func isVisibleInGap(_ gap: InstrumentalGap) -> Bool {
         let t = displayTime + settings.lyricsOffsetSeconds
         return t >= gap.start && t <= gap.end - 0.65
@@ -358,7 +351,6 @@ struct LyricsView<ProgressSlider: View>: View {
 
     // MARK: - Romanization
 
-    /// Transliterates lines off the main actor when the toggle is on.
     private func rebuildRomanization() async {
         guard settings.romanizeCurrentTrack, !lines.isEmpty else {
             romanizedLines = []
@@ -370,7 +362,6 @@ struct LyricsView<ProgressSlider: View>: View {
         }.value
     }
 
-    /// Fires on an adaptive cadence so letter-sync stays smooth while playing
     private func runDisplayTimer() async {
         while !Task.isCancelled {
             let playing = np.isPlaying
@@ -409,11 +400,13 @@ struct LyricsView<ProgressSlider: View>: View {
             Spacer()
 
             PlayerLikeButton(
-                isLiked: isLiked,
+                isYouTubeLiked: isYouTubeLiked,
+                isSpotifyLiked: isSpotifyLiked,
+                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                 inactiveColor: primaryForeground,
                 fontSize: 18
             ) {
-                guard let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil else { return }
+                guard let song = currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
             }
 
@@ -490,12 +483,6 @@ struct LyricsView<ProgressSlider: View>: View {
 
 // MARK: - Interval Indicator Ring
 
-/// Circular progress ring shown during instrumental gaps — SwiftUI take on
-/// Metrolist's wavy ring: colored stroke over a 20% track.
-///
-/// Instead of stepping with playback-position updates (which arrive in coarse
-/// chunks), the sweep is one continuous linear animation timed to finish
-/// exactly when the gap ends; playback seeks re-anchor it.
 private struct IntervalIndicatorView: View {
     let start: TimeInterval
     let end: TimeInterval
@@ -529,8 +516,6 @@ private struct IntervalIndicatorView: View {
         .padding(.bottom, 4)
         .onAppear { animateToCompletion() }
         .onChange(of: now) { _, newNow in
-            // Position ticks are small; anything larger is a seek — re-anchor
-            // the sweep so it still completes exactly on time.
             if abs(newNow - anchorNow) > 0.75 {
                 anchorNow = newNow
                 displayedProgress = Self.fraction(at: newNow, start: start, end: end)
@@ -566,7 +551,6 @@ private struct LyricsLineView: View {
     var secondaryTextColor: Color = Color.white.opacity(0.65)
     var lineOpacity: Double = 1
     var lineScale: CGFloat = 1
-    /// Romanized variant rendered under the main line, Metrolist-style.
     var romanizedText: String?
     let onTap: () -> Void
 
