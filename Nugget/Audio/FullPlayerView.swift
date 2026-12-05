@@ -22,9 +22,16 @@ struct FullPlayerView: View {
     @State private var collapseOffset: CGFloat = 0
 
     @ObservedObject private var likeStore = LikeStore.shared
-    private var isLiked: Bool {
+    private var isYouTubeLiked: Bool {
         guard let song = np.currentSong else { return false }
-        return likeStore.isLiked(videoId: song.videoId)
+        return likeStore.isYouTubeLiked(videoId: song.videoId)
+    }
+    private var isSpotifyLiked: Bool {
+        guard let song = np.currentSong else { return false }
+        return likeStore.isSpotifyLiked(videoId: song.videoId)
+    }
+    private var isSpotifyEnabled: Bool {
+        likeStore.isSpotifyIntegrationEnabled
     }
     @State private var showLyrics = false
     @State private var showQueue = false
@@ -396,7 +403,9 @@ struct FullPlayerView: View {
 
             HStack(spacing: 8) {
                 PlayerLikeButton(
-                    isLiked: isLiked,
+                    isYouTubeLiked: isYouTubeLiked,
+                    isSpotifyLiked: isSpotifyLiked,
+                    isSpotifyEnabled: isSpotifyEnabled,
                     inactiveColor: primaryForeground
                 ) {
                     guard let song = np.currentSong else { return }
