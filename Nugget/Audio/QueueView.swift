@@ -214,7 +214,9 @@ struct QueueView<ProgressSlider: View>: View {
 
             if let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil {
                 PlayerLikeButton(
-                    isLiked: likeStore.isLiked(videoId: song.videoId),
+                    isYouTubeLiked: likeStore.isYouTubeLiked(videoId: song.videoId),
+                    isSpotifyLiked: likeStore.isSpotifyLiked(videoId: song.videoId),
+                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                     inactiveColor: primaryForeground
                 ) {
                     Task { await likeStore.toggle(song: song) }
