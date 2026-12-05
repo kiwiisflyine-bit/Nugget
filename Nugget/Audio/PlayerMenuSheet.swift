@@ -2,7 +2,7 @@
 //  PlayerMenuSheet.swift
 //  Nugget
 //
-//  
+//
 //
 
 import SwiftUI
@@ -284,8 +284,6 @@ struct PlayerMenuSheet: View {
     private func navigate(_ route: DetailRoute) {
         dismiss()
         onCollapseRequest?()
-        // Appends directly to the selected tab's NavigationPath — plain state
-        // mutation, so it lands even while the player is tearing down.
         AppRouter.shared.open(route)
     }
 
@@ -335,15 +333,25 @@ struct PlayerMenuSheet: View {
 
 // MARK: - Add to Playlist Picker
 
-/// Lets the user pick which playlist to add `song` to, or create a new one.
+/// Lets the user pick which YouTube or Spotify playlist to add `song` to, or create a new one.
 struct AddSongToPlaylistSheet: View {
     let song: SongItem
     @Environment(\.dismiss) private var dismiss
 
+    private enum PlaylistService: String, CaseIterable, Identifiable {
+        case youtube = "YouTube"
+        case spotify = "Spotify"
+
+        var id: String { rawValue }
+    }
+
     private struct TargetPlaylist: Identifiable, Hashable {
-        let id: String
-        let name: String
+        let service: PlaylistService
+        let rawId: String
+        let displayName: String
         let count: Int?
+
+        var id: String { "\(service.rawValue)::\(rawId)" }
     }
 
     @State private var playlists: [TargetPlaylist] = []
@@ -351,10 +359,11 @@ struct AddSongToPlaylistSheet: View {
     @State private var addedTo: Set<String> = []
     @State private var showNewPlaylistAlert = false
     @State private var newPlaylistTitle = ""
+    @State private var creationService: PlaylistService = .youtube
     @State private var isCreating = false
 
-    private var isSpotifyMode: Bool {
-        SettingsStore.shared.librarySource == .spotify
+    private var isSpotifyConnected: Bool {
+        SpotifyAccountStore.shared.isLoggedIn
     }
 
     var body: some View {
@@ -370,13 +379,13 @@ struct AddSongToPlaylistSheet: View {
                         description: Text("Create one below to start collecting songs.")
                     )
                 } else {
-                    List(playlists, id: \.id) { playlist in
+                    List(playlists) { playlist in
                         Button {
                             addTo(playlist)
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(playlist.name)
+                                    Text(playlist.displayName)
                                         .foregroundStyle(.primary)
                                     if let count = playlist.count {
                                         Text("\(count) songs")
@@ -394,24 +403,43 @@ struct AddSongToPlaylistSheet: View {
                     }
                 }
             }
-            .navigationTitle(isSpotifyMode ? "Add to Spotify Playlist" : "Add to Playlist")
+            .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        newPlaylistTitle = ""
-                        showNewPlaylistAlert = true
-                    } label: {
-                        Image(systemName: "plus")
+                    if isSpotifyConnected {
+                        Menu {
+                            Button("New YouTube Playlist") {
+                                creationService = .youtube
+                                newPlaylistTitle = ""
+                                showNewPlaylistAlert = true
+                            }
+                            Button("New Spotify Playlist") {
+                                creationService = .spotify
+                                newPlaylistTitle = ""
+                                showNewPlaylistAlert = true
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New playlist")
+                    } else {
+                        Button {
+                            creationService = .youtube
+                            newPlaylistTitle = ""
+                            showNewPlaylistAlert = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New playlist")
                     }
-                    .accessibilityLabel("New playlist")
                 }
             }
             .textPrompt(
-                "New Playlist",
+                creationService == .spotify ? "New Spotify Playlist" : "New YouTube Playlist",
                 isPresented: $showNewPlaylistAlert,
                 placeholder: "Playlist name",
                 text: $newPlaylistTitle,
@@ -426,13 +454,29 @@ struct AddSongToPlaylistSheet: View {
     }
 
     private func loadPlaylists() async {
-        if isSpotifyMode {
-            let spotify = (try? await SpotifyLibraryStore.shared.fetchPlaylists(limit: 100)) ?? []
-            playlists = spotify.map { TargetPlaylist(id: $0.id, name: $0.name, count: $0.remoteSongCount) }
-        } else {
-            let yt = (try? await DatabaseService.shared.fetchPlaylists(limit: 100)) ?? []
-            playlists = yt.map { TargetPlaylist(id: $0.id, name: $0.name, count: $0.remoteSongCount) }
+        let yt = (try? await DatabaseService.shared.fetchPlaylists(limit: 100)) ?? []
+        var combined: [TargetPlaylist] = yt.map {
+            TargetPlaylist(
+                service: .youtube,
+                rawId: $0.id,
+                displayName: "YouTube · \($0.name)",
+                count: $0.remoteSongCount
+            )
         }
+
+        if isSpotifyConnected {
+            let spotify = (try? await SpotifyLibraryStore.shared.fetchPlaylists(limit: 100)) ?? []
+            combined.append(contentsOf: spotify.map {
+                TargetPlaylist(
+                    service: .spotify,
+                    rawId: $0.id,
+                    displayName: "Spotify · \($0.name)",
+                    count: $0.remoteSongCount
+                )
+            })
+        }
+
+        playlists = combined
         isLoading = false
     }
 
@@ -440,10 +484,11 @@ struct AddSongToPlaylistSheet: View {
         guard !addedTo.contains(playlist.id) else { return }
         Task {
             do {
-                if isSpotifyMode {
-                    try await SpotifyLibraryService.shared.addTrackToPlaylist(playlistId: playlist.id, song: song)
-                } else {
-                    try await SyncBridge.mutations.addToPlaylist(playlistId: playlist.id, songId: song.videoId)
+                switch playlist.service {
+                case .youtube:
+                    try await SyncBridge.mutations.addToPlaylist(playlistId: playlist.rawId, songId: song.videoId)
+                case .spotify:
+                    try await SpotifyLibraryService.shared.addTrackToPlaylist(playlistId: playlist.rawId, song: song)
                 }
                 addedTo.insert(playlist.id)
             } catch {
@@ -458,16 +503,18 @@ struct AddSongToPlaylistSheet: View {
         isCreating = true
         defer { isCreating = false }
         do {
-            let playlistId: String
-            if isSpotifyMode {
-                playlistId = try await SpotifyLibraryService.shared.createPlaylist(title: title)
-                try await SpotifyLibraryService.shared.addTrackToPlaylist(playlistId: playlistId, song: song)
-            } else {
-                playlistId = try await SyncBridge.mutations.createPlaylist(title: title)
+            switch creationService {
+            case .youtube:
+                let playlistId = try await SyncBridge.mutations.createPlaylist(title: title)
                 try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: song.videoId)
+                await loadPlaylists()
+                addedTo.insert("\(PlaylistService.youtube.rawValue)::\(playlistId)")
+            case .spotify:
+                let playlistId = try await SpotifyLibraryService.shared.createPlaylist(title: title)
+                try await SpotifyLibraryService.shared.addTrackToPlaylist(playlistId: playlistId, song: song)
+                await loadPlaylists()
+                addedTo.insert("\(PlaylistService.spotify.rawValue)::\(playlistId)")
             }
-            await loadPlaylists()
-            addedTo.insert(playlistId)
         } catch {
             // Leave the sheet open so the user can retry.
         }
@@ -606,7 +653,7 @@ struct SongDetailsView: View {
     }
 }
 
-// MARK: - Volume Slider 
+// MARK: - Volume Slider
 
 /// Thick capsule slider with a round thumb
 private struct VolumeSlider: View {
