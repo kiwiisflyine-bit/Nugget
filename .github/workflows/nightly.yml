@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - spotify-integration
   pull_request:
     branches:
       - main
