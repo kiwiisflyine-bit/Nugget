@@ -36,29 +36,32 @@ struct ActiveDownloadRow: View {
 
     private var thumbnailView: some View {
         ZStack(alignment: .bottomTrailing) {
-            Group {
-                if let thumbnailUrl {
-                    AsyncImageView(url: thumbnailUrl)
-                } else {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [settings.accentColor.opacity(0.5), settings.accentColor.opacity(0.2)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay {
-                            Image(systemName: "music.note")
-                                .foregroundStyle(settings.accentColor.opacity(0.8))
-                        }
-                }
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            thumbnailContent
+                .frame(width: 48, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             downloadRing
                 .offset(x: 4, y: 4)
+        }
+    }
+
+    @ViewBuilder
+    private var thumbnailContent: some View {
+        if let thumbnailUrl {
+            AsyncImageView(url: thumbnailUrl)
+        } else {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [settings.accentColor.opacity(0.5), settings.accentColor.opacity(0.2)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .overlay {
+                    Image(systemName: "music.note")
+                        .foregroundStyle(settings.accentColor.opacity(0.8))
+                }
         }
     }
 
