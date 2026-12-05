@@ -123,7 +123,7 @@ struct AccentPreset: Identifiable, Hashable {
         AccentPreset(name: "Amber", color: Color(red: 0.98, green: 0.70, blue: 0.15)),
         AccentPreset(name: "Green", color: Color(red: 0.18, green: 0.72, blue: 0.32)),
         AccentPreset(name: "Teal", color: Color(red: 0.12, green: 0.65, blue: 0.60)),
-        AccentPreset(name: 0.15, green: 0.70, blue: 0.90)),
+        AccentPreset(name: "Sky", color: Color(red: 0.15, green: 0.70, blue: 0.90)),
         AccentPreset(name: "Purple", color: Color(red: 0.60, green: 0.35, blue: 0.90)),
         AccentPreset(name: "Pink", color: Color(red: 0.94, green: 0.35, blue: 0.66)),
         AccentPreset(name: "Indigo", color: Color(red: 0.33, green: 0.40, blue: 0.95)),
