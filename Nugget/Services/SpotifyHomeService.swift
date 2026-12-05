@@ -15,13 +15,13 @@ actor SpotifyHomeService {
 
     private init() {}
 
-    func buildSupplementarySections() async -> [HomeSection] {
+    func buildSupplementarySections(facet: String? = nil) async -> [HomeSection] {
         guard SpotifyAccountStore.shared.isLoggedIn else { return [] }
 
         async let likedTracks = (try? SpotifyLibraryStore.shared.fetchLikedTracks(sort: .recentlyAdded)) ?? []
         async let userPlaylists = (try? SpotifyLibraryStore.shared.fetchPlaylists(limit: 20)) ?? []
         async let restBrowse = SpotifyLibraryService.shared.fetchRESTBrowseSections(limit: 12)
-        async let homeJson = SpotifyLibraryService.shared.fetchHomeQuery(facet: nil)
+        async let homeJson = SpotifyLibraryService.shared.fetchHomeQuery(facet: facet)
 
         var sections: [HomeSection] = []
 
