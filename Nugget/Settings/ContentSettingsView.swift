@@ -64,7 +64,7 @@ struct ContentSettingsView: View {
             } header: {
                 Text("Library Sync")
             } footer: {
-                Text("Choose which library sections sync from your active library account (YouTube Music or Spotify).")
+                Text("Choose which library sections sync from your permanent YouTube Music library and optional Spotify integration.")
             }
         }
         .navigationTitle("Content")
