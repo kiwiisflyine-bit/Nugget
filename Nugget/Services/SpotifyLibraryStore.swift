@@ -353,7 +353,6 @@ actor SpotifyLibraryStore {
 
     @discardableResult
     func recordPlay(videoId: String) async throws -> Bool {
-        var matched = false
         try await db.write { db in
             let spotifyId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: videoId)
             let row: SpotifyTrackEntity?
@@ -367,14 +366,13 @@ actor SpotifyLibraryStore {
                 )
             }
             guard var track = row else {
-                return
+                return false
             }
             track.lastPlayedAt = Date()
             track.playCount += 1
             try track.save(db)
-            matched = true
+            return true
         }
-        return matched
     }
 
     func recordPlay(track: SpotifyTrackEntity, youtubeVideoId: String?) async throws {
