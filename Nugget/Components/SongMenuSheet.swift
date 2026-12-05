@@ -28,8 +28,38 @@ struct SongMenuSheet: View {
     @State private var showShareDialog = false
     @State private var isResolvingArtist = false
 
-    private var isLiked: Bool {
-        likeStore.isLiked(videoId: song.videoId)
+    private var isYouTubeLiked: Bool {
+        likeStore.isYouTubeLiked(videoId: song.videoId)
+    }
+
+    private var isSpotifyLiked: Bool {
+        likeStore.isSpotifyLiked(videoId: song.videoId)
+    }
+
+    private var likeRowIcon: String {
+        if likeStore.isSpotifyIntegrationEnabled {
+            if isYouTubeLiked && isSpotifyLiked {
+                return "heart.slash"
+            }
+            return "heart"
+        }
+        return isYouTubeLiked ? "heart.slash" : "heart"
+    }
+
+    private var likeRowTitle: String {
+        if likeStore.isSpotifyIntegrationEnabled {
+            switch (isYouTubeLiked, isSpotifyLiked) {
+            case (true, true):
+                return "Unlike"
+            case (true, false):
+                return "Like on Spotify"
+            case (false, true):
+                return "Like on YouTube Music"
+            case (false, false):
+                return "Like"
+            }
+        }
+        return isYouTubeLiked ? "Unlike" : "Like"
     }
 
     var body: some View {
@@ -39,8 +69,8 @@ struct SongMenuSheet: View {
                 actionGrid
                 MenuCard {
                     MenuRow(
-                        icon: isLiked ? "heart.slash" : "heart",
-                        title: isLiked ? "Unlike" : "Like"
+                        icon: likeRowIcon,
+                        title: likeRowTitle
                     ) {
                         Task { await likeStore.toggle(song: song) }
                     }
