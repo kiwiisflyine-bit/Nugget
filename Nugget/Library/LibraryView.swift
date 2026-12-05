@@ -21,16 +21,6 @@ struct LibraryView: View {
     @State private var playlistToDelete: PlaylistEntity?
     @State private var playlistSongCounts: [String: Int] = [:]
 
-    // Spotify library state
-    @State private var spotifyArtists: [SpotifyArtistEntity] = []
-    @State private var spotifyPlaylists: [SpotifyPlaylistEntity] = []
-    @State private var spotifyAlbums: [SpotifyAlbumEntity] = []
-    @State private var spotifyLikedCount = 0
-    @State private var spotifyTrackCounts: [String: Int] = [:]
-    @State private var isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-    @State private var spotifyProfile = SpotifyAccountStore.shared.profile()
-    @State private var showSpotifyLogin = false
-
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var downloadManager = DownloadManager.shared
 
@@ -43,48 +33,30 @@ struct LibraryView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 16), count: count)
     }
 
-    private var isSpotifySource: Bool {
-        settings.librarySource == .spotify
-    }
-
-    private var headerIsLoggedIn: Bool {
-        isSpotifySource ? isSpotifyLoggedIn : accountState.isLoggedIn
-    }
-
-    private var headerImageUrl: String? {
-        isSpotifySource ? spotifyProfile?.avatarURL?.absoluteString : accountState.accountImageUrl
-    }
-
-    private var visibleFilters: [LibraryFilter] {
-        isSpotifySource ? [.playlists, .albums, .artists] : LibraryFilter.allCases
-    }
-
     private var autoPlaylists: [AutoPlaylistInfo] {
-        if isSpotifySource {
-            return [
-                AutoPlaylistInfo(
-                    id: "spotify_liked",
-                    title: "Liked Songs",
-                    icon: "heart.fill",
-                    subtitle: "\(spotifyLikedCount) songs",
-                    route: nil,
-                    detailRoute: .spotifyLikedSongs
-                ),
-                AutoPlaylistInfo(
-                    id: "downloads",
-                    title: "Downloads",
-                    icon: "arrow.down.circle.fill",
-                    subtitle: downloadsSubtitle,
-                    route: nil,
-                    detailRoute: .downloads
-                )
-            ]
-        }
-        return [
-            AutoPlaylistInfo(id: "liked", title: "Liked Songs", icon: "heart.fill", subtitle: "\(likedSongCount) songs", route: .likedSongs),
-            AutoPlaylistInfo(id: "downloads", title: "Downloads", icon: "arrow.down.circle.fill",
-                             subtitle: downloadsSubtitle, route: nil, detailRoute: .downloads),
-            AutoPlaylistInfo(id: "top100", title: "My Top 100", icon: "trophy.fill", subtitle: "Top 100", route: .topSongs(limit: 100))
+        [
+            AutoPlaylistInfo(
+                id: "liked",
+                title: "Liked Songs",
+                icon: "heart.fill",
+                subtitle: "\(likedSongCount) songs",
+                route: .likedSongs
+            ),
+            AutoPlaylistInfo(
+                id: "downloads",
+                title: "Downloads",
+                icon: "arrow.down.circle.fill",
+                subtitle: downloadsSubtitle,
+                route: nil,
+                detailRoute: .downloads
+            ),
+            AutoPlaylistInfo(
+                id: "top100",
+                title: "My Top 100",
+                icon: "trophy.fill",
+                subtitle: "Top 100",
+                route: .topSongs(limit: 100)
+            )
         ]
     }
 
@@ -114,17 +86,6 @@ struct LibraryView: View {
             createPlaylistOverlay
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: showCreateDialog)
-        .sheet(isPresented: $showSpotifyLogin) {
-            spotifyLoginSheet
-        }
-        .onChange(of: showSpotifyLogin) { _, isPresented in
-            if !isPresented {
-                refreshSpotifyAuthState()
-            }
-        }
-        .onChange(of: settings.librarySource) { _, newSource in
-            handleSourceChange(newSource)
-        }
         .onReceive(NotificationCenter.default.publisher(for: .spotifyLibraryUpdated)) { _ in
             Task { await loadContent() }
         }
@@ -135,7 +96,7 @@ struct LibraryView: View {
             await preloadLibraryArtwork()
         }
         .refreshable {
-            await syncActiveSource(force: true)
+            await syncYouTubeLibrary(force: true)
             await loadContent()
         }
         .destructiveConfirm(
@@ -155,29 +116,17 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var mainContent: some View {
-        @Bindable var bindableSettings = settings
         VStack(spacing: 0) {
             TabHeaderView(
                 title: "Library",
-                accountIsLoggedIn: headerIsLoggedIn,
-                accountImageUrl: headerImageUrl,
+                accountIsLoggedIn: accountState.isLoggedIn,
+                accountImageUrl: accountState.accountImageUrl,
                 onHistory: { router.libraryPath.append(DetailRoute.history) },
                 onAccount: { router.libraryPath.append(DetailRoute.settings) }
             )
 
-            Picker("Library Source", selection: $bindableSettings.librarySource) {
-                ForEach(LibrarySource.allCases) { source in
-                    Text(source.displayName).tag(source)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, DesignTokens.screenHPadding)
-            .padding(.bottom, 6)
-
             Group {
-                if isSpotifySource && !isSpotifyLoggedIn {
-                    spotifyDisconnectedView
-                } else if isLoading {
+                if isLoading {
                     librarySkeleton
                 } else {
                     feedContent
@@ -189,19 +138,17 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var createPlaylistFAB: some View {
-        if !isSpotifySource || isSpotifyLoggedIn {
-            Button(action: { showCreateDialog = true }, label: {
-                Image(systemName: "plus")
-                    .font(.title2.weight(.semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 56, height: 56)
-                    .background(Circle().fill(settings.accentColor))
-                    .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
-            })
-            .accessibilityLabel("Create playlist")
-            .padding(.trailing, 20)
-            .padding(.bottom, 20)
-        }
+        Button(action: { showCreateDialog = true }, label: {
+            Image(systemName: "plus")
+                .font(.title2.weight(.semibold))
+                .foregroundColor(.white)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(settings.accentColor))
+                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+        })
+        .accessibilityLabel("Create playlist")
+        .padding(.trailing, 20)
+        .padding(.bottom, 20)
     }
 
     @ViewBuilder
@@ -215,46 +162,22 @@ struct LibraryView: View {
         }
     }
 
-    private var spotifyLoginSheet: some View {
-        SpotifyAuthWebView { success in
-            refreshSpotifyAuthState()
-            if success {
-                Task {
-                    try? await SpotifyLibraryService.shared.forceFullSync()
-                    await loadContent()
-                }
-            }
-        }
-    }
-
-    private func handleSourceChange(_ newSource: LibrarySource) {
-        if newSource == .spotify, selectedFilter == .podcasts {
-            selectedFilter = nil
-        }
-        Task {
-            refreshSpotifyAuthState()
-            await loadContent()
-            await syncActiveSource(force: false)
-            await loadContent()
-        }
-    }
-
     private func handleInitialTask() async {
-        refreshSpotifyAuthState()
         await loadContent()
         await accountState.restoreSession()
         await accountState.fetchAccountInfo()
         Task {
-            await syncActiveSource(force: true)
+            await syncYouTubeLibrary(force: true)
             await loadContent()
         }
     }
 
     private func preloadLibraryArtwork() async {
         guard !isLoading else { return }
-        let rawUrls: [String?] = isSpotifySource
-            ? spotifyPlaylists.map(\.thumbnailUrl) + spotifyAlbums.map(\.thumbnailUrl) + spotifyArtists.map(\.thumbnailUrl)
-            : playlists.map(\.thumbnailUrl) + albums.map(\.thumbnailUrl) + artists.map(\.thumbnailUrl) + podcasts.map(\.thumbnailUrl)
+        let rawUrls: [String?] = playlists.map(\.thumbnailUrl)
+            + albums.map(\.thumbnailUrl)
+            + artists.map(\.thumbnailUrl)
+            + podcasts.map(\.thumbnailUrl)
         let urls: [URL] = rawUrls.compactMap { str in
             guard let str else { return nil }
             return URL(string: str)
@@ -266,7 +189,7 @@ struct LibraryView: View {
 
     private var filterBar: some View {
         FilterChipBar(
-            items: visibleFilters,
+            items: LibraryFilter.allCases,
             id: \.self,
             title: \.rawValue,
             isSelected: { selectedFilter == $0 },
@@ -284,120 +207,25 @@ struct LibraryView: View {
             LazyVStack(spacing: 0) {
                 filterBar
 
-                if isSpotifySource {
-                    switch selectedFilter {
-                    case .playlists:
-                        spotifyPlaylistsSection
-                    case .albums:
-                        if !spotifyAlbums.isEmpty { spotifyAlbumsSection }
-                    case .artists:
-                        if !spotifyArtists.isEmpty { spotifyArtistsSection }
-                    case .podcasts, nil:
-                        spotifyPlaylistsSection
-                        if !spotifyAlbums.isEmpty { spotifyAlbumsSection }
-                        if !spotifyArtists.isEmpty { spotifyArtistsSection }
-                    }
-                } else {
-                    switch selectedFilter {
-                    case .playlists:
-                        playlistsSection
-                    case .albums:
-                        if !albums.isEmpty { albumsSection }
-                    case .artists:
-                        if !artists.isEmpty { artistsSection }
-                    case .podcasts:
-                        if !podcasts.isEmpty { podcastsSection }
-                    case nil:
-                        playlistsSection
-                        if !albums.isEmpty { albumsSection }
-                        if !artists.isEmpty { artistsSection }
-                        if !podcasts.isEmpty { podcastsSection }
-                    }
+                switch selectedFilter {
+                case .playlists:
+                    playlistsSection
+                case .albums:
+                    if !albums.isEmpty { albumsSection }
+                case .artists:
+                    if !artists.isEmpty { artistsSection }
+                case .podcasts:
+                    if !podcasts.isEmpty { podcastsSection }
+                case nil:
+                    playlistsSection
+                    if !albums.isEmpty { albumsSection }
+                    if !artists.isEmpty { artistsSection }
+                    if !podcasts.isEmpty { podcastsSection }
                 }
             }
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
-    }
-
-    private var spotifyDisconnectedView: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "music.note.list")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("Connect Spotify Sync Account")
-                .font(.title3)
-                .fontWeight(.bold)
-            Text("Sync your Spotify playlists, liked songs, albums, and artists while streaming audio from YouTube.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Button("Login to Spotify") {
-                showSpotifyLogin = true
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(settings.accentColor)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Spotify Sections
-
-    private var spotifyPlaylistsSection: some View {
-        librarySection(title: "Playlists", count: spotifyPlaylists.count) {
-            ForEach(autoPlaylists) { info in
-                if let detailRoute = info.detailRoute {
-                    NavigationLink(value: detailRoute) {
-                        autoPlaylistCell(info: info)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            ForEach(spotifyPlaylists, id: \.id) { playlist in
-                NavigationLink(value: DetailRoute.spotifyPlaylist(playlistId: playlist.id)) {
-                    let count = spotifyTrackCounts[playlist.id] ?? playlist.remoteSongCount
-                    itemCell(
-                        url: playlist.thumbnailUrl,
-                        title: playlist.name,
-                        subtitle: count.map { "\($0) songs" }
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var spotifyArtistsSection: some View {
-        librarySection(title: "Artists", count: spotifyArtists.count) {
-            ForEach(spotifyArtists, id: \.id) { artist in
-                NavigationLink(value: DetailRoute.spotifyArtist(artistId: artist.id)) {
-                    artistCell(
-                        url: artist.thumbnailUrl,
-                        name: artist.name
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private var spotifyAlbumsSection: some View {
-        librarySection(title: "Albums", count: spotifyAlbums.count) {
-            ForEach(spotifyAlbums, id: \.id) { album in
-                NavigationLink(value: DetailRoute.spotifyAlbum(albumId: album.id)) {
-                    itemCell(
-                        url: album.thumbnailUrl,
-                        title: album.title,
-                        subtitle: album.songCount > 0 ? "\(album.songCount) songs" : album.artistName
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 
     // MARK: - Playlists (Auto + User)
@@ -615,45 +443,16 @@ struct LibraryView: View {
 
     // MARK: - Data Loading
 
-    private func refreshSpotifyAuthState() {
-        isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-        spotifyProfile = SpotifyAccountStore.shared.profile()
-    }
-
-    private func syncActiveSource(force: Bool) async {
-        if isSpotifySource {
-            guard isSpotifyLoggedIn else { return }
-            if force {
-                try? await SpotifyLibraryService.shared.forceFullSync()
-            } else {
-                await SpotifyLibraryService.shared.syncIfStale()
-            }
+    private func syncYouTubeLibrary(force: Bool) async {
+        if force {
+            await SyncBridge.forceFullSync()
         } else {
-            if force {
-                await SyncBridge.forceFullSync()
-            } else {
-                await SyncBridge.checkAndSyncIfStale()
-            }
+            await SyncBridge.checkAndSyncIfStale()
         }
     }
 
     private func loadContent() async {
         do {
-            if isSpotifySource {
-                async let sArtists = SpotifyLibraryStore.shared.fetchArtists(limit: 100)
-                async let sPlaylists = SpotifyLibraryStore.shared.fetchPlaylists(limit: 100)
-                async let sAlbums = SpotifyLibraryStore.shared.fetchAlbums(limit: 100)
-                async let sLiked = SpotifyLibraryStore.shared.fetchLikedCount()
-                async let sCounts = SpotifyLibraryStore.shared.fetchPlaylistTrackCounts()
-                spotifyArtists = try await sArtists
-                spotifyPlaylists = try await sPlaylists
-                spotifyAlbums = try await sAlbums
-                spotifyLikedCount = try await sLiked
-                spotifyTrackCounts = try await sCounts
-                isLoading = false
-                return
-            }
-
             async let artistsFetch = DatabaseService.shared.fetchAll(
                 ArtistEntity.self,
                 sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name LIMIT 50"
@@ -738,35 +537,26 @@ struct CreatePlaylistDialog: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 20)
 
-            // Sync toggle
-            if settings.librarySource == .youtube {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Sync playlist")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                        Text("Syncs with your YouTube Music account. This cannot be changed later.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .lineLimit(2)
-                    }
-
-                    Spacer(minLength: 12)
-
-                    Toggle("", isOn: $syncWithYouTube)
-                        .labelsHidden()
-                        .tint(settings.accentColor)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sync playlist")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    Text("Syncs with your YouTube Music account. This cannot be changed later.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 20)
-            } else {
-                Text("Creates a playlist directly in your Spotify account.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 20)
+
+                Spacer(minLength: 12)
+
+                Toggle("", isOn: $syncWithYouTube)
+                    .labelsHidden()
+                    .tint(settings.accentColor)
             }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 20)
 
             if let error {
                 HStack(spacing: 8) {
@@ -848,9 +638,7 @@ struct CreatePlaylistDialog: View {
 
     private func createPlaylist() async throws {
         let title = name.trimmingCharacters(in: .whitespaces)
-        if settings.librarySource == .spotify {
-            _ = try await SpotifyLibraryService.shared.createPlaylist(title: title)
-        } else if syncWithYouTube {
+        if syncWithYouTube {
             _ = try await SyncBridge.mutations.createPlaylist(title: title)
         } else {
             let id = UUID().uuidString
