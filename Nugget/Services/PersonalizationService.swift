@@ -88,7 +88,7 @@ actor PersonalizationService {
 
     private func enrichForgottenFavorites() async {
         guard let songs = try? await db.fetchForgottenFavorites(days: 60, limit: 10) else { return }
-        let toEnrich = songs.filter { \$0.title.isEmpty }.prefix(3)
+        let toEnrich = songs.filter { $0.title.isEmpty }.prefix(3)
         guard !toEnrich.isEmpty else { return }
         var didEnrich = false
         for entity in toEnrich {
@@ -125,7 +125,7 @@ actor PersonalizationService {
             guard discovered.count < 10 else { break }
             guard let radio = try? await fetchRadio(videoId: song.id),
                   !radio.songs.isEmpty else { continue }
-            let related = radio.songs.map { YTItem.song(\$0) }
+            let related = radio.songs.map { YTItem.song($0) }
             for item in related {
                 if let videoId = item.videoId, !seenIds.contains(videoId) {
                     seenIds.insert(videoId)
@@ -175,7 +175,7 @@ actor PersonalizationService {
     }
 
     private func removeEnrichment(_ task: Task<Void, Never>) {
-        enrichmentTasks.removeAll { \$0 == task }
+        enrichmentTasks.removeAll { $0 == task }
     }
 
     /// Awaits all in-flight background enrichment tasks. Use this before
@@ -196,7 +196,7 @@ actor PersonalizationService {
         let title = videoDetails["title"] as? String ?? ""
         let author = videoDetails["author"] as? String
         let lengthSeconds = videoDetails["lengthSeconds"] as? String
-        let duration = lengthSeconds.flatMap { Int(\$0) } ?? 0
+        let duration = lengthSeconds.flatMap { Int($0) } ?? 0
         var thumbnailUrl: String?
         if let thumbs = videoDetails["thumbnail"] as? [String: Any],
            let list = thumbs["thumbnails"] as? [[String: Any]] {
@@ -228,10 +228,10 @@ actor PersonalizationService {
             }
         }
         guard !songs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
-        let currentIndex = songs.firstIndex(where: { \$0.1 }) ?? 0
+        let currentIndex = songs.firstIndex(where: { $0.1 }) ?? 0
         var resultSongs = songs.map(\.0)
         if let automixItems = await tryResolveAutomix(from: panel) {
-            let deduped = automixItems.filter { a in !resultSongs.contains(where: { \$0.videoId == a.videoId }) }
+            let deduped = automixItems.filter { a in !resultSongs.contains(where: { $0.videoId == a.videoId }) }
             resultSongs += deduped
         }
         switch options.style {
@@ -249,7 +249,7 @@ actor PersonalizationService {
             }
         }
         if !options.allowExplicit {
-            resultSongs = resultSongs.filter { !\$0.isExplicit }
+            resultSongs = resultSongs.filter { !$0.isExplicit }
         }
         resultSongs = Array(resultSongs.prefix(max(1, options.limit)))
         guard !resultSongs.isEmpty else { throw NSError(domain: "fetchRadio", code: 1, userInfo: [:]) }
@@ -311,7 +311,7 @@ actor PersonalizationService {
     }
 
     private func parseArtists(from bylineRuns: [[String: Any]]) -> [YTArtist] {
-        ArtistCredits.parse(runs: bylineRuns).map { YTArtist(name: \$0.name, id: \$0.browseId) }
+        ArtistCredits.parse(runs: bylineRuns).map { YTArtist(name: $0.name, id: $0.browseId) }
     }
 
     private func parseRelatedItems(from json: [String: Any]) -> [YTItem]? {
