@@ -33,6 +33,7 @@ final class HomeViewModel {
 
     private var cachedLocalSections: [HomeSection] = []
     private var cachedPhase2Sections: [HomeSection] = []
+    private var cachedSpotifySections: [HomeSection] = []
 
     private let cleanup = HomeViewModelCleanup()
 
@@ -63,33 +64,13 @@ final class HomeViewModel {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            if SettingsStore.shared.librarySource == .spotify {
-                self?.refreshLocalSections()
-            }
+            self?.refreshSpotifySections()
         }
     }
 
     private nonisolated func refreshLocalSections() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if SettingsStore.shared.librarySource == .spotify {
-                self.cachedLocalSections = await SpotifyHomeService.shared.buildLocalSections()
-                if self.selectedChip == nil,
-                   let recentTracks = try? await SpotifyLibraryStore.shared.fetchRecentPlayedTracks(limit: 12),
-                   !recentTracks.isEmpty {
-                    let recentItems = recentTracks.toSongItems().map(YTItem.song)
-                    if var sections = self.homePage?.sections {
-                        if let idx = sections.firstIndex(where: { $0.title.localizedCaseInsensitiveContains("recently played") }) {
-                            sections[idx].items = recentItems
-                        } else if !sections.isEmpty {
-                            sections.insert(HomePage.Section(title: "Recently Played", items: recentItems), at: min(1, sections.count))
-                        }
-                        self.homePage?.sections = sections
-                    }
-                }
-                self.mergeSections()
-                return
-            }
             let settings = SettingsStore.shared
             async let qp: HomeSection = settings.showQuickPicks
                 ? await personalization.buildQuickPicks(limit: settings.topListsLength)
@@ -122,6 +103,14 @@ final class HomeViewModel {
         }
     }
 
+    private nonisolated func refreshSpotifySections() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.cachedSpotifySections = await SpotifyHomeService.shared.buildSupplementarySections()
+            self.mergeSections()
+        }
+    }
+
     /// Re-reads settings that affect the feed (explicit filter, quick picks).
     func syncSettings() {
         let settings = SettingsStore.shared
@@ -134,20 +123,12 @@ final class HomeViewModel {
         Task { await load() }
     }
 
-    func handleSourceChange() async {
-        selectedChip = nil
-        previousHomePage = nil
-        homePage = nil
-        cachedLocalSections = []
-        cachedPhase2Sections = []
-        await load()
-    }
-
     func refresh() async {
         guard !isRefreshing else { return }
         isRefreshing = true
         cachedLocalSections = []
         cachedPhase2Sections = []
+        cachedSpotifySections = []
         await load()
         isRefreshing = false
     }
@@ -180,62 +161,42 @@ final class HomeViewModel {
         isLoading = true
         error = nil
 
-        if SettingsStore.shared.librarySource == .spotify {
-            await loadSpotifyHome(generation: generation)
-            return
-        }
-
         async let localTask: Void = storeLocalSections()
         _ = await localTask
         guard generation == loadGeneration else { return }
         await personalization.drainEnrichments()
 
         async let phase2Work: Void = loadPhase2Sections()
+        async let spotifyWork: Void = loadSpotifySupplementarySections()
 
         await fetchHomePage(generation: generation)
         guard generation == loadGeneration else {
             await phase2Work
+            await spotifyWork
             return
         }
         await ensureQuickPicksAvailable(generation: generation)
         guard generation == loadGeneration else {
             await phase2Work
+            await spotifyWork
             return
         }
         await phase2Work
+        await spotifyWork
 
         guard generation == loadGeneration else { return }
         mergeSections()
         isLoading = false
     }
 
-    private func loadSpotifyHome(generation: Int) async {
+    private func loadSpotifySupplementarySections() async {
         guard SpotifyAccountStore.shared.isLoggedIn else {
-            homePage = nil
-            cachedLocalSections = []
-            cachedPhase2Sections = []
-            homeSections = []
-            isLoading = false
+            cachedSpotifySections = []
+            mergeSections()
             return
         }
-
-        cachedLocalSections = await SpotifyHomeService.shared.buildLocalSections()
-        guard generation == loadGeneration else { return }
-        if !cachedLocalSections.isEmpty {
-            mergeSections()
-            isLoading = false
-        }
-
-        await SpotifyLibraryService.shared.syncIfStale()
-        guard generation == loadGeneration else { return }
-
-        cachedLocalSections = await SpotifyHomeService.shared.buildLocalSections()
-        let remote = await SpotifyHomeService.shared.fetchRemoteHome(facet: selectedChip?.params)
-        guard generation == loadGeneration else { return }
-        homePage = remote.page
-        cachedPhase2Sections = remote.phase2
+        cachedSpotifySections = await SpotifyHomeService.shared.buildSupplementarySections()
         mergeSections()
-        isLoading = false
     }
 
     private func ensureQuickPicksAvailable(generation: Int) async {
@@ -292,10 +253,10 @@ final class HomeViewModel {
     private func storeLocalSections() async {
         let settings = SettingsStore.shared
         async let qp: HomeSection = settings.showQuickPicks
-            ? personalization.buildQuickPicks(limit: settings.topListsLength)
+            ? await personalization.buildQuickPicks(limit: settings.topListsLength)
             : .quickPicks(items: [])
-        async let kl: HomeSection = personalization.buildKeepListening()
-        async let ff: HomeSection = personalization.buildForgottenFavorites()
+        async let kl: HomeSection = await personalization.buildKeepListening()
+        async let ff: HomeSection = await personalization.buildForgottenFavorites()
 
         let (qpResult, klResult, ffResult) = await (qp, kl, ff)
 
@@ -348,14 +309,6 @@ final class HomeViewModel {
         selectedChip = chip
         let generation = loadGeneration
         cleanup.chipTask = Task {
-            if SettingsStore.shared.librarySource == .spotify {
-                let remote = await SpotifyHomeService.shared.fetchRemoteHome(facet: chip?.params)
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                homePage?.sections = remote.page.sections
-                homePage?.continuation = nil
-                mergeSections()
-                return
-            }
             do {
                 let json = try await InnerTubeClient.nuggetShared.browse(
                     browseId: "FEmusic_home",
@@ -364,8 +317,6 @@ final class HomeViewModel {
                 guard !Task.isCancelled, generation == loadGeneration else { return }
                 if let page = HomePageParser.parseHomePage(from: json) {
                     homePage?.sections = page.sections
-                    // The filtered feed carries its own continuation; reusing
-                    // the unfiltered one would page wrong sections in below.
                     homePage?.continuation = page.continuation
                     mergeSections()
                 }
@@ -411,10 +362,22 @@ final class HomeViewModel {
             }
             return
         }
-        // Preserve the exact server feed order first when available; use local
-        // and phase-2 personalized shelves as non-overwriting supplements below
-        // (or as the primary feed when offline / logged out).
-        let ordered = orderSections(server: serverSections, supplementary: cachedLocalSections + cachedPhase2Sections)
+
+        var ordered = orderSections(
+            server: serverSections,
+            supplementary: cachedLocalSections + cachedPhase2Sections
+        )
+
+        if SpotifyAccountStore.shared.isLoggedIn {
+            var seenIds = Set(ordered.map(\.id))
+            for section in cachedSpotifySections {
+                let filtered = applyFilters(section)
+                if !filtered.items.isEmpty, seenIds.insert(filtered.id).inserted {
+                    ordered.append(filtered)
+                }
+            }
+        }
+
         homeSections = ordered
     }
 
