@@ -315,7 +315,7 @@ final class HomeViewModel {
         }
 
         for chip in sourceChips where chip.title != Self.fromSpotifyChipTitle {
-            if seenTitles.insert(chip.title).inserted {
+            if !chip.title.isEmpty, seenTitles.insert(chip.title).inserted {
                 ordered.append(chip)
             }
         }
@@ -332,8 +332,6 @@ final class HomeViewModel {
         if let idx = reordered.firstIndex(where: { $0.title == active.title }) {
             let picked = reordered.remove(at: idx)
             reordered.insert(picked, at: 0)
-        } else {
-            reordered.insert(active, at: 0)
         }
         displayedChips = reordered
     }
@@ -341,6 +339,7 @@ final class HomeViewModel {
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         let isAllReset = chip?.title.lowercased() == "all" && (chip?.params ?? "").isEmpty
+
         if chip == nil || chip?.title == selectedChip?.title || (isAllReset && selectedChip != nil) {
             if let previousHomePage {
                 homePage = previousHomePage
@@ -349,10 +348,13 @@ final class HomeViewModel {
             selectedChip = nil
             isSpotifyFeedSelected = false
             spotifyFeedSections = []
-            rebuildDisplayedChips()
             mergeSections()
+            Task { @MainActor [weak self] in
+                self?.rebuildDisplayedChips()
+            }
             return
         }
+
         if isAllReset {
             return
         }
@@ -362,16 +364,21 @@ final class HomeViewModel {
         }
 
         selectedChip = chip
-        rebuildDisplayedChips()
+        Task { @MainActor [weak self] in
+            self?.rebuildDisplayedChips()
+        }
 
         if isFromSpotifyChip(chip) {
             isSpotifyFeedSelected = true
             let generation = loadGeneration
-            cleanup.chipTask = Task {
+            cleanup.chipTask = Task { [weak self] in
                 let sections = await SpotifyHomeService.shared.buildSupplementarySections()
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                spotifyFeedSections = sections
-                mergeSections()
+                guard !Task.isCancelled else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, generation == self.loadGeneration else { return }
+                    self.spotifyFeedSections = sections
+                    self.mergeSections()
+                }
             }
             return
         }
@@ -379,26 +386,39 @@ final class HomeViewModel {
         isSpotifyFeedSelected = false
         spotifyFeedSections = []
         let generation = loadGeneration
-        cleanup.chipTask = Task {
+        let chipParams = chip?.params
+        cleanup.chipTask = Task { [weak self] in
             do {
                 let json = try await InnerTubeClient.nuggetShared.browse(
                     browseId: "FEmusic_home",
-                    params: chip?.params
+                    params: chipParams
                 )
-                guard !Task.isCancelled, generation == loadGeneration else { return }
-                if let page = HomePageParser.parseHomePage(from: json) {
-                    homePage?.sections = page.sections
-                    homePage?.continuation = page.continuation
-                    mergeSections()
+                guard !Task.isCancelled else { return }
+                let parsedPage = HomePageParser.parseHomePage(from: json)
+                await MainActor.run { [weak self] in
+                    guard let self, generation == self.loadGeneration else { return }
+                    if let page = parsedPage {
+                        if self.homePage != nil {
+                            self.homePage?.sections = page.sections
+                            self.homePage?.continuation = page.continuation
+                        } else {
+                            self.homePage = page
+                        }
+                        self.mergeSections()
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                guard generation == loadGeneration else { return }
-                homePage = previousHomePage
-                previousHomePage = nil
-                selectedChip = nil
-                rebuildDisplayedChips()
-                mergeSections()
+                await MainActor.run { [weak self] in
+                    guard let self, generation == self.loadGeneration else { return }
+                    if let prev = self.previousHomePage {
+                        self.homePage = prev
+                    }
+                    self.previousHomePage = nil
+                    self.selectedChip = nil
+                    self.rebuildDisplayedChips()
+                    self.mergeSections()
+                }
             }
         }
     }
@@ -426,10 +446,24 @@ final class HomeViewModel {
 
     // MARK: - Section Management
 
+    private func shouldHideSection(_ section: HomeSection) -> Bool {
+        switch section {
+        case .fromTheCommunity, .accountPlaylists:
+            return true
+        case .homePageSection(let sectionData, _):
+            let lower = sectionData.title.lowercased()
+            return lower.contains("community playlist") || lower.contains("from the community")
+        default:
+            let lower = section.displayTitle.lowercased()
+            return lower.contains("community playlist") || lower.contains("from the community")
+        }
+    }
+
     private func mergeSections() {
         if isSpotifyFeedSelected {
             let sourceSections = spotifyFeedSections.isEmpty ? cachedSpotifySections : spotifyFeedSections
             homeSections = sourceSections.compactMap { section -> HomeSection? in
+                guard !shouldHideSection(section) else { return nil }
                 let filtered = applyFilters(section)
                 return filtered.items.isEmpty ? nil : filtered
             }
@@ -439,6 +473,7 @@ final class HomeViewModel {
         let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
         if selectedChip != nil {
             homeSections = serverSections.compactMap { section -> HomeSection? in
+                guard !shouldHideSection(section) else { return nil }
                 let filtered = applyFilters(section)
                 return filtered.items.isEmpty ? nil : filtered
             }
@@ -452,7 +487,7 @@ final class HomeViewModel {
 
         if SpotifyAccountStore.shared.isLoggedIn {
             var seenIds = Set(ordered.map(\.id))
-            for section in cachedSpotifySections {
+            for section in cachedSpotifySections where !shouldHideSection(section) {
                 let filtered = applyFilters(section)
                 if !filtered.items.isEmpty, seenIds.insert(filtered.id).inserted {
                     ordered.append(filtered)
@@ -484,7 +519,7 @@ final class HomeViewModel {
         var result: [HomeSection] = []
         var seenIds = Set<String>()
 
-        for section in server {
+        for section in server where !shouldHideSection(section) {
             let filtered = applyFilters(section)
             let isEmpty = filtered.items.isEmpty
             if case .quickPicks = filtered {
@@ -498,6 +533,7 @@ final class HomeViewModel {
         }
 
         let sortedSupplements = supplementary.compactMap { section -> HomeSection? in
+            guard !shouldHideSection(section) else { return nil }
             let filtered = applyFilters(section)
             if case .quickPicks = filtered {
                 return SettingsStore.shared.showQuickPicks ? filtered : nil
