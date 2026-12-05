@@ -122,7 +122,6 @@ final class HomeViewModel {
         }
     }
 
-    /// Re-reads settings that affect the feed (explicit filter, quick picks).
     func syncSettings() {
         let settings = SettingsStore.shared
         hideExplicit = settings.hideExplicit
@@ -140,6 +139,10 @@ final class HomeViewModel {
         cachedLocalSections = []
         cachedPhase2Sections = []
         cachedSpotifySections = []
+        previousHomePage = nil
+        selectedChip = nil
+        isSpotifyFeedSelected = false
+        spotifyFeedSections = []
         await load()
         isRefreshing = false
     }
@@ -160,7 +163,11 @@ final class HomeViewModel {
             }
         } else {
             cachedPhase2Sections = []
-            mergeSections()
+            if isSpotifyFeedSelected {
+                resetChipSelection()
+            } else {
+                mergeSections()
+            }
         }
     }
 
@@ -208,6 +215,9 @@ final class HomeViewModel {
             return
         }
         cachedSpotifySections = await SpotifyHomeService.shared.buildSupplementarySections()
+        if isSpotifyFeedSelected {
+            spotifyFeedSections = cachedSpotifySections
+        }
         mergeSections()
     }
 
@@ -254,8 +264,12 @@ final class HomeViewModel {
                 }
                 return
             }
-            homePage = page
-            rebuildDisplayedChips()
+            if selectedChip == nil {
+                homePage = page
+                rebuildDisplayedChips()
+            } else {
+                previousHomePage = page
+            }
         } catch {
             if generation == loadGeneration {
                 self.error = error
@@ -336,22 +350,24 @@ final class HomeViewModel {
         displayedChips = reordered
     }
 
+    private func resetChipSelection() {
+        if let previousHomePage {
+            homePage = previousHomePage
+        }
+        previousHomePage = nil
+        selectedChip = nil
+        isSpotifyFeedSelected = false
+        spotifyFeedSections = []
+        rebuildDisplayedChips()
+        mergeSections()
+    }
+
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         let isAllReset = chip?.title.lowercased() == "all" && (chip?.params ?? "").isEmpty
 
         if chip == nil || chip?.title == selectedChip?.title || (isAllReset && selectedChip != nil) {
-            if let previousHomePage {
-                homePage = previousHomePage
-            }
-            previousHomePage = nil
-            selectedChip = nil
-            isSpotifyFeedSelected = false
-            spotifyFeedSections = []
-            mergeSections()
-            Task { @MainActor [weak self] in
-                self?.rebuildDisplayedChips()
-            }
+            resetChipSelection()
             return
         }
 
@@ -364,18 +380,19 @@ final class HomeViewModel {
         }
 
         selectedChip = chip
-        Task { @MainActor [weak self] in
-            self?.rebuildDisplayedChips()
-        }
+        rebuildDisplayedChips()
 
         if isFromSpotifyChip(chip) {
             isSpotifyFeedSelected = true
+            spotifyFeedSections = cachedSpotifySections
+            mergeSections()
+
             let generation = loadGeneration
             cleanup.chipTask = Task { [weak self] in
                 let sections = await SpotifyHomeService.shared.buildSupplementarySections()
                 guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
-                    guard let self, generation == self.loadGeneration else { return }
+                    guard let self, generation == self.loadGeneration, self.isSpotifyFeedSelected else { return }
                     self.spotifyFeedSections = sections
                     self.mergeSections()
                 }
@@ -396,7 +413,7 @@ final class HomeViewModel {
                 guard !Task.isCancelled else { return }
                 let parsedPage = HomePageParser.parseHomePage(from: json)
                 await MainActor.run { [weak self] in
-                    guard let self, generation == self.loadGeneration else { return }
+                    guard let self, generation == self.loadGeneration, self.selectedChip != nil else { return }
                     if let page = parsedPage {
                         if self.homePage != nil {
                             self.homePage?.sections = page.sections
@@ -411,13 +428,7 @@ final class HomeViewModel {
                 guard !Task.isCancelled else { return }
                 await MainActor.run { [weak self] in
                     guard let self, generation == self.loadGeneration else { return }
-                    if let prev = self.previousHomePage {
-                        self.homePage = prev
-                    }
-                    self.previousHomePage = nil
-                    self.selectedChip = nil
-                    self.rebuildDisplayedChips()
-                    self.mergeSections()
+                    self.resetChipSelection()
                 }
             }
         }
