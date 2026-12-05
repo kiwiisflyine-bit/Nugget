@@ -31,6 +31,7 @@ struct SongMenuSheet: View {
     private var isLiked: Bool {
         likeStore.isLiked(videoId: song.videoId)
     }
+
     var body: some View {
         SheetChrome {
             Group {
@@ -38,12 +39,8 @@ struct SongMenuSheet: View {
                 actionGrid
                 MenuCard {
                     MenuRow(
-                        icon: settings.librarySource == .spotify
-                            ? (isLiked ? "checkmark.circle.fill" : "plus.circle")
-                            : (isLiked ? "heart.slash" : "heart"),
-                        title: settings.librarySource == .spotify
-                            ? (isLiked ? "Remove from Liked Songs" : "Add to Liked Songs")
-                            : (isLiked ? "Unlike" : "Like")
+                        icon: isLiked ? "heart.slash" : "heart",
+                        title: isLiked ? "Unlike" : "Like"
                     ) {
                         Task { await likeStore.toggle(song: song) }
                     }
@@ -241,8 +238,6 @@ struct SongMenuSheet: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - State
-
     // MARK: - Actions
 
     private func startRadio() {
@@ -306,15 +301,6 @@ struct SongMenuSheet: View {
         Task {
             defer { isResolvingArtist = false }
             let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if SettingsStore.shared.librarySource == .spotify, SpotifyAccountStore.shared.isLoggedIn {
-                let catalog = await SpotifyLibraryService.shared.searchCatalog(query: name, limit: 5)
-                if let artist = catalog.artists.first(where: {
-                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted
-                }) ?? catalog.artists.first {
-                    navigate(.spotifyArtist(artistId: artist.id))
-                    return
-                }
-            }
             var browseId: String?
             do {
                 let json = try await SearchService.shared.search(query: name)
