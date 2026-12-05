@@ -185,4 +185,4 @@ struct SpotifyIntegrationView: View {
     }
 }
 
-//typealias CanvasSettingsView = SpotifyIntegrationView
+typealias CanvasSettingsView = SpotifyIntegrationView
