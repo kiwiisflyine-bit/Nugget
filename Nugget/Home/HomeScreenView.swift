@@ -15,28 +15,19 @@ struct HomeScreenView: View {
 
     @State private var pendingRoute: DetailRoute?
     @State private var speedDialEntries: [SpeedDialEntry] = []
-    @State private var isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-    @State private var spotifyProfile = SpotifyAccountStore.shared.profile()
-    @State private var showSpotifyLogin = false
-
-    private var isSpotifyMode: Bool {
-        settings.librarySource == .spotify
-    }
 
     var body: some View {
         NavigationStack(path: $router.homePath) {
             VStack(spacing: 0) {
                 TabHeaderView(
                     title: "Home",
-                    accountIsLoggedIn: isSpotifyMode ? isSpotifyLoggedIn : accountState.isLoggedIn,
-                    accountImageUrl: isSpotifyMode ? spotifyProfile?.avatarURL?.absoluteString : accountState.accountImageUrl,
+                    accountIsLoggedIn: accountState.isLoggedIn,
+                    accountImageUrl: accountState.accountImageUrl,
                     onHistory: { router.homePath.append(DetailRoute.history) },
                     onAccount: { router.homePath.append(DetailRoute.settings) }
                 )
 
-                if isSpotifyMode && !isSpotifyLoggedIn {
-                    spotifyDisconnectedView
-                } else if viewModel.isLoading {
+                if viewModel.isLoading {
                     Spacer()
                     ShimmerLoadingView()
                     Spacer()
@@ -49,33 +40,6 @@ struct HomeScreenView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
-            .sheet(isPresented: $showSpotifyLogin) {
-                SpotifyAuthWebView { success in
-                    isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-                    spotifyProfile = SpotifyAccountStore.shared.profile()
-                    if success {
-                        Task {
-                            try? await SpotifyLibraryService.shared.forceFullSync()
-                            await viewModel.handleSourceChange()
-                        }
-                    }
-                }
-            }
-            .onChange(of: showSpotifyLogin) { _, isPresented in
-                if !isPresented {
-                    isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-                    spotifyProfile = SpotifyAccountStore.shared.profile()
-                }
-            }
-            .onChange(of: settings.librarySource) { _, _ in
-                isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-                spotifyProfile = SpotifyAccountStore.shared.profile()
-                Task { await viewModel.handleSourceChange() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .spotifyLibraryUpdated)) { _ in
-                isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-                spotifyProfile = SpotifyAccountStore.shared.profile()
-            }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
                     router.homePath.append(route)
@@ -86,19 +50,15 @@ struct HomeScreenView: View {
                 viewModel.handleSessionChange(loggedIn: loggedIn)
             }
             .task {
-                isSpotifyLoggedIn = SpotifyAccountStore.shared.isLoggedIn
-                spotifyProfile = SpotifyAccountStore.shared.profile()
                 await viewModel.restoreSession()
                 await accountState.restoreSession()
                 await accountState.fetchAccountInfo()
                 viewModel.loadHomeData()
                 await reloadSpeedDial()
-                // Trigger library sync in background
                 Task {
-                    if isSpotifyMode {
+                    await SyncBridge.checkAndSyncIfStale()
+                    if SpotifyAccountStore.shared.isLoggedIn {
                         await SpotifyLibraryService.shared.syncIfStale()
-                    } else {
-                        await SyncBridge.checkAndSyncIfStale()
                     }
                 }
             }
@@ -146,13 +106,11 @@ struct HomeScreenView: View {
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
         .refreshable {
-            if isSpotifyMode {
-                try? await SpotifyLibraryService.shared.forceFullSync()
-                await viewModel.refresh()
-            } else {
-                await viewModel.refresh()
-                await reloadSpeedDial()
-                await SyncBridge.checkAndSyncIfStale()
+            await viewModel.refresh()
+            await reloadSpeedDial()
+            await SyncBridge.checkAndSyncIfStale()
+            if SpotifyAccountStore.shared.isLoggedIn {
+                await SpotifyLibraryService.shared.syncIfStale()
             }
         }
         .onChange(of: settings.hideExplicit) { _, _ in
@@ -192,7 +150,7 @@ struct HomeScreenView: View {
 
     @ViewBuilder
     private func quickPicksSection(_ section: HomeSection) -> some View {
-        let activePins = isSpotifyMode ? [] : speedDialEntries
+        let activePins = speedDialEntries
         let pinnedSongs = activePins.map { $0.toSongItem() }
         let pinnedIds = Set(activePins.map(\.videoId))
         let visibleItems = section.items.filter { item in
@@ -241,7 +199,7 @@ struct HomeScreenView: View {
                                 onTap: { handleSongTap(s, in: combinedQueue) },
                                 onNavigate: { pendingRoute = $0 }
                             )
-                                .frame(width: 280)
+                            .frame(width: 280)
                         } else {
                             YouTubeListItemView(item: item, onTap: { handleItemTap(item) }, onNavigate: { pendingRoute = $0 })
                                 .frame(width: 280)
@@ -315,30 +273,6 @@ struct HomeScreenView: View {
         case .podcast: return "podcast"
         case .episode: return "episode"
         }
-    }
-
-    private var spotifyDisconnectedView: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "sparkles")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text("Connect Spotify Home")
-                .font(.title3)
-                .fontWeight(.bold)
-            Text("Log in to your Spotify Sync Account to load your Spotify recommendations, Made For You mixes, and recently played feed.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Button("Login to Spotify") {
-                showSpotifyLogin = true
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(settings.accentColor)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func errorView(_ error: Error) -> some View {
