@@ -13,6 +13,7 @@ import SwiftUI
 final class HomeViewModel {
     var homePage: HomePage?
     var homeSections: [HomeSection] = []
+    var displayedChips: [HomePage.Chip] = []
     var isLoading = true
     var isRefreshing = false
     var selectedChip: HomePage.Chip?
@@ -24,10 +25,15 @@ final class HomeViewModel {
         didSet { mergeSections() }
     }
 
+    private static let fromSpotifyChipTitle = "From Spotify"
+    private static let spotifyChipSentinelParams = "__nugget_from_spotify__"
+
     private var isHomeDataLoaded = false
     private var isLoadingMore = false
     private var loadGeneration = 0
     private var previousHomePage: HomePage?
+    private var isSpotifyFeedSelected = false
+    private var spotifyFeedSections: [HomeSection] = []
     private let cookieStore = CookieStore()
     private let personalization = PersonalizationService.shared
 
@@ -49,6 +55,7 @@ final class HomeViewModel {
 
     init() {
         hideExplicit = SettingsStore.shared.hideExplicit
+        rebuildDisplayedChips()
         if let existing = cleanup.notificationObserver {
             NotificationCenter.default.removeObserver(existing)
         }
@@ -106,7 +113,11 @@ final class HomeViewModel {
     private nonisolated func refreshSpotifySections() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.cachedSpotifySections = await SpotifyHomeService.shared.buildSupplementarySections()
+            let sections = await SpotifyHomeService.shared.buildSupplementarySections()
+            self.cachedSpotifySections = sections
+            if self.isSpotifyFeedSelected {
+                self.spotifyFeedSections = sections
+            }
             self.mergeSections()
         }
     }
@@ -185,6 +196,7 @@ final class HomeViewModel {
         await spotifyWork
 
         guard generation == loadGeneration else { return }
+        rebuildDisplayedChips()
         mergeSections()
         isLoading = false
     }
@@ -243,6 +255,7 @@ final class HomeViewModel {
                 return
             }
             homePage = page
+            rebuildDisplayedChips()
         } catch {
             if generation == loadGeneration {
                 self.error = error
@@ -270,20 +283,59 @@ final class HomeViewModel {
     private func loadPhase2Sections() async {
         guard isLoggedIn else { return }
 
-        async let ap: HomeSection = personalization.buildAccountPlaylists()
         async let dd: HomeSection = personalization.buildDailyDiscover()
-        async let ct: HomeSection = personalization.buildFromTheCommunity()
         async let sr: [HomeSection] = personalization.buildSimilarRecommendations()
 
-        let (apResult, ddResult, ctResult, srResults) = await (ap, dd, ct, sr)
+        let (ddResult, srResults) = await (dd, sr)
         var phase2: [HomeSection] = []
-        if !apResult.items.isEmpty { phase2.append(apResult) }
         if !ddResult.items.isEmpty { phase2.append(ddResult) }
-        if !ctResult.items.isEmpty { phase2.append(ctResult) }
         phase2.append(contentsOf: srResults)
         cachedPhase2Sections = phase2
 
         mergeSections()
+    }
+
+    private func isFromSpotifyChip(_ chip: HomePage.Chip?) -> Bool {
+        guard let chip else { return false }
+        return chip.title == Self.fromSpotifyChipTitle || chip.params == Self.spotifyChipSentinelParams
+    }
+
+    private func baseOrderedChips() -> [HomePage.Chip] {
+        let sourceChips = (previousHomePage?.chips ?? homePage?.chips) ?? []
+        var ordered: [HomePage.Chip] = []
+        var seenTitles = Set<String>()
+
+        if SpotifyAccountStore.shared.isLoggedIn {
+            let spotifyChip = HomePage.Chip(
+                title: Self.fromSpotifyChipTitle,
+                params: Self.spotifyChipSentinelParams
+            )
+            ordered.append(spotifyChip)
+            seenTitles.insert(spotifyChip.title)
+        }
+
+        for chip in sourceChips where chip.title != Self.fromSpotifyChipTitle {
+            if seenTitles.insert(chip.title).inserted {
+                ordered.append(chip)
+            }
+        }
+        return ordered
+    }
+
+    private func rebuildDisplayedChips() {
+        let base = baseOrderedChips()
+        guard let active = selectedChip else {
+            displayedChips = base
+            return
+        }
+        var reordered = base
+        if let idx = reordered.firstIndex(where: { $0.title == active.title }) {
+            let picked = reordered.remove(at: idx)
+            reordered.insert(picked, at: 0)
+        } else {
+            reordered.insert(active, at: 0)
+        }
+        displayedChips = reordered
     }
 
     func toggleChip(_ chip: HomePage.Chip?) {
@@ -295,6 +347,9 @@ final class HomeViewModel {
             }
             previousHomePage = nil
             selectedChip = nil
+            isSpotifyFeedSelected = false
+            spotifyFeedSections = []
+            rebuildDisplayedChips()
             mergeSections()
             return
         }
@@ -307,6 +362,22 @@ final class HomeViewModel {
         }
 
         selectedChip = chip
+        rebuildDisplayedChips()
+
+        if isFromSpotifyChip(chip) {
+            isSpotifyFeedSelected = true
+            let generation = loadGeneration
+            cleanup.chipTask = Task {
+                let sections = await SpotifyHomeService.shared.buildSupplementarySections()
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                spotifyFeedSections = sections
+                mergeSections()
+            }
+            return
+        }
+
+        isSpotifyFeedSelected = false
+        spotifyFeedSections = []
         let generation = loadGeneration
         cleanup.chipTask = Task {
             do {
@@ -326,12 +397,14 @@ final class HomeViewModel {
                 homePage = previousHomePage
                 previousHomePage = nil
                 selectedChip = nil
+                rebuildDisplayedChips()
                 mergeSections()
             }
         }
     }
 
     func loadMoreIfNeeded(currentIndex: Int, total: Int) {
+        guard !isSpotifyFeedSelected else { return }
         guard total - currentIndex <= 3,
               let continuation = homePage?.continuation,
               !isLoadingMore else { return }
@@ -354,6 +427,15 @@ final class HomeViewModel {
     // MARK: - Section Management
 
     private func mergeSections() {
+        if isSpotifyFeedSelected {
+            let sourceSections = spotifyFeedSections.isEmpty ? cachedSpotifySections : spotifyFeedSections
+            homeSections = sourceSections.compactMap { section -> HomeSection? in
+                let filtered = applyFilters(section)
+                return filtered.items.isEmpty ? nil : filtered
+            }
+            return
+        }
+
         let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
         if selectedChip != nil {
             homeSections = serverSections.compactMap { section -> HomeSection? in
