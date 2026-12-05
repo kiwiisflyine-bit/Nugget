@@ -353,26 +353,27 @@ actor SpotifyLibraryStore {
 
     @discardableResult
     func recordPlay(videoId: String) async throws -> Bool {
-        try await db.write { db in
-            let spotifyId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: videoId)
-            let row: SpotifyTrackEntity?
+        let spotifyId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: videoId)
+        var targetTrack: SpotifyTrackEntity? = try await db.read { db in
             if let spotifyId {
-                row = try SpotifyTrackEntity.fetchOne(db, key: spotifyId)
+                return try SpotifyTrackEntity.fetchOne(db, key: spotifyId)
             } else {
-                row = try SpotifyTrackEntity.fetchOne(
+                return try SpotifyTrackEntity.fetchOne(
                     db,
                     sql: "SELECT * FROM spotify_track WHERE youtube_video_id = ? LIMIT 1",
                     arguments: [videoId]
                 )
             }
-            guard var track = row else {
-                return false
-            }
-            track.lastPlayedAt = Date()
-            track.playCount += 1
-            try track.save(db)
-            return true
         }
+        guard var track = targetTrack else {
+            return false
+        }
+        track.lastPlayedAt = Date()
+        track.playCount += 1
+        try await db.write { db in
+            try track.save(db)
+        }
+        return true
     }
 
     func recordPlay(track: SpotifyTrackEntity, youtubeVideoId: String?) async throws {
