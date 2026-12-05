@@ -14,6 +14,9 @@ struct LibraryView: View {
     @State private var playlists: [PlaylistEntity] = []
     @State private var albums: [AlbumEntity] = []
     @State private var podcasts: [PodcastEntity] = []
+    @State private var spotifyPlaylists: [SpotifyPlaylistEntity] = []
+    @State private var spotifyLikedCount = 0
+    @State private var spotifyPlaylistSongCounts: [String: Int] = [:]
     @State private var likedSongCount = 0
     @State private var isLoading = true
     @State private var selectedFilter: LibraryFilter?
@@ -28,13 +31,25 @@ struct LibraryView: View {
 
     private let accountState = AccountSheetState.shared
 
+    private var isSpotifyConnected: Bool {
+        SpotifyAccountStore.shared.isLoggedIn
+    }
+
+    private var showSpotifyLikedSongs: Bool {
+        isSpotifyConnected && settings.syncSongs
+    }
+
+    private var showSpotifyPlaylistsSection: Bool {
+        isSpotifyConnected && settings.syncPlaylists && !spotifyPlaylists.isEmpty
+    }
+
     private var gridColumns: [GridItem] {
         let count = horizontalSizeClass == .regular ? 3 : 2
         return Array(repeating: GridItem(.flexible(), spacing: 16), count: count)
     }
 
     private var autoPlaylists: [AutoPlaylistInfo] {
-        [
+        var items: [AutoPlaylistInfo] = [
             AutoPlaylistInfo(
                 id: "liked",
                 title: "Liked Songs",
@@ -58,6 +73,21 @@ struct LibraryView: View {
                 route: .topSongs(limit: 100)
             )
         ]
+
+        if showSpotifyLikedSongs {
+            items.append(
+                AutoPlaylistInfo(
+                    id: "spotify_liked",
+                    title: "Spotify Liked Songs",
+                    icon: "heart.fill",
+                    subtitle: "\(spotifyLikedCount) songs",
+                    route: nil,
+                    detailRoute: .spotifyLikedSongs
+                )
+            )
+        }
+
+        return items
     }
 
     private var downloadsSubtitle: String {
@@ -96,7 +126,7 @@ struct LibraryView: View {
             await preloadLibraryArtwork()
         }
         .refreshable {
-            await syncYouTubeLibrary(force: true)
+            await syncLibraries(force: true)
             await loadContent()
         }
         .destructiveConfirm(
@@ -167,7 +197,7 @@ struct LibraryView: View {
         await accountState.restoreSession()
         await accountState.fetchAccountInfo()
         Task {
-            await syncYouTubeLibrary(force: true)
+            await syncLibraries(force: true)
             await loadContent()
         }
     }
@@ -175,6 +205,7 @@ struct LibraryView: View {
     private func preloadLibraryArtwork() async {
         guard !isLoading else { return }
         let rawUrls: [String?] = playlists.map(\.thumbnailUrl)
+            + spotifyPlaylists.map(\.thumbnailUrl)
             + albums.map(\.thumbnailUrl)
             + artists.map(\.thumbnailUrl)
             + podcasts.map(\.thumbnailUrl)
@@ -210,6 +241,9 @@ struct LibraryView: View {
                 switch selectedFilter {
                 case .playlists:
                     playlistsSection
+                    if showSpotifyPlaylistsSection {
+                        spotifyPlaylistsSection
+                    }
                 case .albums:
                     if !albums.isEmpty { albumsSection }
                 case .artists:
@@ -218,6 +252,9 @@ struct LibraryView: View {
                     if !podcasts.isEmpty { podcastsSection }
                 case nil:
                     playlistsSection
+                    if showSpotifyPlaylistsSection {
+                        spotifyPlaylistsSection
+                    }
                     if !albums.isEmpty { albumsSection }
                     if !artists.isEmpty { artistsSection }
                     if !podcasts.isEmpty { podcastsSection }
@@ -228,7 +265,7 @@ struct LibraryView: View {
         .miniPlayerTracksScroll()
     }
 
-    // MARK: - Playlists (Auto + User)
+    // MARK: - Playlists (Auto + User + Spotify)
 
     private var playlistsSection: some View {
         librarySection(title: "Playlists", count: playlists.count) {
@@ -264,6 +301,22 @@ struct LibraryView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private var spotifyPlaylistsSection: some View {
+        librarySection(title: "Spotify Playlists", count: spotifyPlaylists.count) {
+            ForEach(spotifyPlaylists, id: \.id) { playlist in
+                let count = spotifyPlaylistSongCounts[playlist.id] ?? playlist.remoteSongCount
+                NavigationLink(value: DetailRoute.spotifyPlaylist(playlistId: playlist.id)) {
+                    itemCell(
+                        url: playlist.thumbnailUrl,
+                        title: playlist.name,
+                        subtitle: count.map { "\($0) songs" } ?? playlist.ownerName
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -443,11 +496,17 @@ struct LibraryView: View {
 
     // MARK: - Data Loading
 
-    private func syncYouTubeLibrary(force: Bool) async {
+    private func syncLibraries(force: Bool) async {
         if force {
             await SyncBridge.forceFullSync()
+            if SpotifyAccountStore.shared.isLoggedIn {
+                try? await SpotifyLibraryService.shared.forceFullSync()
+            }
         } else {
             await SyncBridge.checkAndSyncIfStale()
+            if SpotifyAccountStore.shared.isLoggedIn {
+                await SpotifyLibraryService.shared.syncIfStale()
+            }
         }
     }
 
@@ -464,11 +523,25 @@ struct LibraryView: View {
             async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
             async let podcastsFetch = DatabaseService.shared.fetchAllPodcasts()
             async let countFetch = DatabaseService.shared.fetchAllLikedSongCount()
+
             artists = try await artistsFetch
             playlists = try await playlistsFetch
             albums = try await albumsFetch
             podcasts = try await podcastsFetch
             likedSongCount = try await countFetch
+
+            if SpotifyAccountStore.shared.isLoggedIn {
+                async let spPlaylistsFetch = SpotifyLibraryStore.shared.fetchPlaylists()
+                async let spLikedCountFetch = SpotifyLibraryStore.shared.fetchLikedCount()
+                async let spPlaylistCountsFetch = SpotifyLibraryStore.shared.fetchPlaylistTrackCounts()
+                spotifyPlaylists = (try? await spPlaylistsFetch) ?? []
+                spotifyLikedCount = (try? await spLikedCountFetch) ?? 0
+                spotifyPlaylistSongCounts = (try? await spPlaylistCountsFetch) ?? [:]
+            } else {
+                spotifyPlaylists = []
+                spotifyLikedCount = 0
+                spotifyPlaylistSongCounts = [:]
+            }
 
             let rows: [(String, Int)] = try await DatabaseService.shared.read { db in
                 try Row.fetchAll(
