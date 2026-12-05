@@ -83,27 +83,95 @@ struct PlayerTitleBlock: View {
 }
 
 /// Like toggle for player surfaces (FullPlayer, Queue, Lyrics).
+/// When Spotify integration is enabled:
+/// - Both YT Music & Spotify liked -> full heart in `activeColor` (.red)
+/// - YT Music only -> left half filled in `inactiveColor` (white/black per theme), right outline
+/// - Spotify only -> right half filled in `inactiveColor` (white/black per theme), left outline
+/// - Neither liked -> outline heart in `inactiveColor`
 struct PlayerLikeButton: View {
-    var isLiked: Bool
+    var isYouTubeLiked: Bool
+    var isSpotifyLiked: Bool = false
+    var isSpotifyEnabled: Bool = false
     var activeColor: Color = .red
     var inactiveColor: Color = .white
     var fontSize: CGFloat = 17
     let onToggle: () -> Void
 
-    private var symbolName: String {
-        isLiked ? "heart.fill" : "heart"
-    }
-
-    private var symbolColor: Color {
-        isLiked ? activeColor : inactiveColor
+    private enum HalfSide {
+        case left
+        case right
     }
 
     var body: some View {
         Button(action: onToggle) {
-            Image(systemName: symbolName)
-                .font(.system(size: fontSize, weight: .regular))
-                .foregroundStyle(symbolColor)
+            heartIcon
                 .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    @ViewBuilder
+    private var heartIcon: some View {
+        if !isSpotifyEnabled {
+            Image(systemName: isYouTubeLiked ? "heart.fill" : "heart")
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(isYouTubeLiked ? activeColor : inactiveColor)
+        } else if isYouTubeLiked && isSpotifyLiked {
+            Image(systemName: "heart.fill")
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(activeColor)
+        } else if isYouTubeLiked {
+            halfFilledHeart(side: .left)
+        } else if isSpotifyLiked {
+            halfFilledHeart(side: .right)
+        } else {
+            Image(systemName: "heart")
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(inactiveColor)
+        }
+    }
+
+    private func halfFilledHeart(side: HalfSide) -> some View {
+        ZStack {
+            Image(systemName: "heart")
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(inactiveColor)
+
+            Image(systemName: "heart.fill")
+                .font(.system(size: fontSize, weight: .regular))
+                .foregroundStyle(inactiveColor)
+                .mask {
+                    GeometryReader { proxy in
+                        let halfWidth = proxy.size.width * 0.5
+                        HStack(spacing: 0) {
+                            if side == .right {
+                                Spacer(minLength: 0)
+                            }
+                            Rectangle()
+                                .frame(width: halfWidth, height: proxy.size.height)
+                            if side == .left {
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var accessibilityText: String {
+        if !isSpotifyEnabled {
+            return isYouTubeLiked ? "Unlike" : "Like"
+        }
+        switch (isYouTubeLiked, isSpotifyLiked) {
+        case (true, true):
+            return "Unlike from YouTube Music and Spotify"
+        case (true, false):
+            return "Liked on YouTube Music; tap to also like on Spotify"
+        case (false, true):
+            return "Liked on Spotify; tap to also like on YouTube Music"
+        case (false, false):
+            return "Like on YouTube Music and Spotify"
         }
     }
 }
