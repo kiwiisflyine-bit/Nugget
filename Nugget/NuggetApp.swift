@@ -32,10 +32,9 @@ struct NuggetApp: App {
             queue: .main
         ) { _ in
             Task {
-                if SettingsStore.shared.librarySource == .spotify {
+                await SyncBridge.checkAndSyncIfStale()
+                if SpotifyAccountStore.shared.isLoggedIn {
                     await SpotifyLibraryService.shared.syncIfStale()
-                } else {
-                    await SyncBridge.checkAndSyncIfStale()
                 }
             }
         }
