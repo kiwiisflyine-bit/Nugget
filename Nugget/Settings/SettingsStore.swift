@@ -83,20 +83,6 @@ enum LyricsAlignment: String, CaseIterable, Identifiable, SettingsOption {
     }
 }
 
-enum LibrarySource: String, CaseIterable, Identifiable, SettingsOption {
-    case youtube
-    case spotify
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .youtube: return "YouTube"
-        case .spotify: return "Spotify"
-        }
-    }
-}
-
 extension AudioQuality: SettingsOption {
     public var displayName: String {
         switch self {
@@ -150,6 +136,10 @@ struct AccentPreset: Identifiable, Hashable {
 final class SettingsStore {
     static let shared = SettingsStore()
 
+    var isSpotifyConnected: Bool {
+        SpotifyAccountStore.shared.isLoggedIn
+    }
+
     // MARK: - Appearance
 
     var themeMode: ThemeMode {
@@ -161,7 +151,7 @@ final class SettingsStore {
     var accentName: String {
         didSet {
             Self.defaults.set(accentName, forKey: Keys.accentName)
-            accentColor = AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+            accentColor = AccentPreset.all.first { \$0.name == accentName }?.color ?? AccentPreset.all[0].color
         }
     }
 
@@ -327,22 +317,6 @@ final class SettingsStore {
 
     // MARK: - Sync
 
-    var librarySource: LibrarySource {
-        didSet {
-            Self.defaults.set(librarySource.rawValue, forKey: Keys.librarySource)
-            if oldValue != librarySource {
-                Task { @MainActor in
-                    await LikeStore.shared.refresh()
-                    if librarySource == .spotify {
-                        await SpotifyLibraryService.shared.syncIfStale()
-                    } else {
-                        await SyncBridge.checkAndSyncIfStale()
-                    }
-                }
-            }
-        }
-    }
-
     var syncArtists: Bool {
         didSet { Self.defaults.set(syncArtists, forKey: Keys.syncArtists) }
     }
@@ -416,7 +390,6 @@ final class SettingsStore {
         static let syncAlbums = "settings.syncAlbums"
         static let syncPodcasts = "settings.syncPodcasts"
         static let syncSongs = "settings.syncSongs"
-        static let librarySource = "settings.librarySource"
         static let canvasEnabled = "settings.canvasEnabled"
         static let canvasOverCellular = "settings.canvasOverCellular"
     }
@@ -452,7 +425,7 @@ final class SettingsStore {
         let d = Self.defaults
         themeMode = Self.loadEnum(Keys.themeMode, default: .system)
         accentColor = AccentPreset.all
-            .first { $0.name == (d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
+            .first { \$0.name == (d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
             .color ?? AccentPreset.all[0].color
         accentName = d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name
         playerBackgroundStyle = Self.loadEnum(Keys.playerBackgroundStyle, default: .tinted)
@@ -498,7 +471,6 @@ final class SettingsStore {
         syncAlbums = Self.load(Keys.syncAlbums, default: true)
         syncPodcasts = Self.load(Keys.syncPodcasts, default: true)
         syncSongs = Self.load(Keys.syncSongs, default: true)
-        librarySource = Self.loadEnum(Keys.librarySource, default: .youtube)
         canvasEnabled = Self.load(Keys.canvasEnabled, default: false)
         canvasOverCellular = Self.load(Keys.canvasOverCellular, default: false)
     }
