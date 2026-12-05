@@ -2,16 +2,17 @@
 //  CanvasSettingsView.swift
 //  Nugget
 //
-//  
+//
 //
 
 import SwiftUI
 
-struct CanvasSettingsView: View {
+struct SpotifyIntegrationView: View {
     @Environment(SettingsStore.self) private var settings
 
     @State private var showWebView = false
     @State private var isBusy = false
+    @State private var isSyncing = false
     @State private var lastError: String?
     @State private var profile: SpotifyProfile?
     @State private var hasSession = false
@@ -56,7 +57,7 @@ struct CanvasSettingsView: View {
                             .foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Not logged in").font(.headline)
-                            Text("Connect to enable Spotify Canvas").font(.caption).foregroundStyle(.secondary)
+                            Text("Connect Spotify for cross-liked songs, playlists & Canvas").font(.caption).foregroundStyle(.secondary)
                             if let err = lastError {
                                 Text(err).font(.caption2).foregroundStyle(.red).lineLimit(2)
                             } else if isBusy {
@@ -88,19 +89,39 @@ struct CanvasSettingsView: View {
                 Toggle("Use cellular data", isOn: $settings.canvasOverCellular)
                     .disabled(!isLoggedIn)
             } header: {
-                Text("Options")
+                Text("Canvas")
             } footer: {
                 Text("Plays the looping video behind the player artwork when Spotify has one for the track.")
             }
+
+            Section {
+                Button {
+                    Task { await syncNow() }
+                } label: {
+                    HStack {
+                        Label("Sync Spotify Library Now", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        if isSyncing {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                }
+                .disabled(!isLoggedIn || isSyncing)
+            } header: {
+                Text("Library & Sync")
+            } footer: {
+                Text("Liking a song also updates Spotify liked songs, and Spotify playlists appear when adding songs to playlists.")
+            }
         }
-        .navigationTitle("Spotify Canvas")
+        .navigationTitle("Spotify")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
         .sheet(isPresented: $showWebView) {
             SpotifyAuthWebView { success in
                 isBusy = false
                 if success {
-                    refreshAccount()
+                    refreshAccount(syncLibrary: true)
                     lastError = nil
                 }
             }
@@ -108,28 +129,44 @@ struct CanvasSettingsView: View {
         .onChange(of: showWebView) { _, isPresented in
             if !isPresented {
                 isBusy = false
-                refreshAccount()
+                refreshAccount(syncLibrary: false)
             }
         }
         .onAppear {
-            refreshAccount()
+            refreshAccount(syncLibrary: false)
         }
     }
 
-    private func refreshAccount() {
+    private func refreshAccount(syncLibrary: Bool) {
         profile = SpotifyAccountStore.shared.profile()
         hasSession = SpotifyAccountStore.shared.isLoggedIn
-        // Sessions confirmed before the profile query existed carry a cookie
-        // but no identity — backfill it when a bearer is at hand.
-        guard profile == nil, hasSession else { return }
-        Task {
-            guard let token = await CanvasSpotifyToken.shared.accessToken() else { return }
-            let client = await CanvasSpotifyToken.shared.clientToken()
-            guard let fresh = await SpotifyCanvas.fetchProfileViaPathfinder(token: token, clientToken: client),
-                  let cookie = SpotifyAccountStore.shared.cookie()
-            else { return }
-            SpotifyAccountStore.shared.store(cookie: cookie, profile: fresh)
-            await MainActor.run { profile = fresh }
+        guard hasSession else { return }
+        if profile == nil {
+            Task {
+                guard let token = await CanvasSpotifyToken.shared.accessToken() else { return }
+                let client = await CanvasSpotifyToken.shared.clientToken()
+                guard let fresh = await SpotifyCanvas.fetchProfileViaPathfinder(token: token, clientToken: client),
+                      let cookie = SpotifyAccountStore.shared.cookie()
+                else { return }
+                SpotifyAccountStore.shared.store(cookie: cookie, profile: fresh)
+                await MainActor.run { profile = fresh }
+            }
+        }
+        if syncLibrary {
+            Task { await syncNow() }
+        }
+    }
+
+    private func syncNow() async {
+        guard isLoggedIn, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        do {
+            try await SpotifyLibraryService.shared.forceFullSync()
+            await LikeStore.shared.refresh()
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
         }
     }
 
@@ -143,6 +180,9 @@ struct CanvasSettingsView: View {
             await CanvasRepository.shared.clear()
             await SpotifyLibraryStore.shared.clearAll()
             await SpotifyAccountStore.deleteWebCookies()
+            await LikeStore.shared.refresh()
         }
     }
 }
+
+//typealias CanvasSettingsView = SpotifyIntegrationView
