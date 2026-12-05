@@ -198,7 +198,7 @@ actor PlaybackStateService {
                 Log.playbackState.debug("Total play time incremented (+\(banked)ms)")
             }
 
-            if SettingsStore.shared.librarySource == .spotify {
+            if SpotifyAccountStore.shared.isLoggedIn {
                 let recorded = (try? await SpotifyLibraryStore.shared.recordPlay(videoId: videoId)) ?? false
                 if !recorded {
                     let song = await MainActor.run {
@@ -213,7 +213,6 @@ actor PlaybackStateService {
                     NotificationCenter.default.post(name: .spotifyLibraryUpdated, object: nil)
                 }
                 Log.playbackState.debug("Recorded play in Spotify local history for videoId=\(videoId)")
-                return
             }
 
             await MainActor.run {
