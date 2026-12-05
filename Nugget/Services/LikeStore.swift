@@ -23,7 +23,6 @@ class LikeStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard SettingsStore.shared.librarySource == .spotify else { return }
             Task { await self?.refresh() }
         }
         spotifyMatchObserver = NotificationCenter.default.addObserver(
@@ -31,7 +30,6 @@ class LikeStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard SettingsStore.shared.librarySource == .spotify else { return }
             Task { await self?.refresh() }
         }
         Task { await refresh() }
@@ -46,38 +44,43 @@ class LikeStore: ObservableObject {
     }
 
     func refresh() async {
-        if SettingsStore.shared.librarySource == .spotify {
-            let map = (try? await SpotifyLibraryStore.shared.fetchLikedIdMap()) ?? [:]
-            liked = map
-            return
-        }
-        let songs = (try? await DatabaseService.shared.fetchAllLikedSongs()) ?? []
         var dict: [String: Bool] = [:]
+        let songs = (try? await DatabaseService.shared.fetchAllLikedSongs()) ?? []
         for song in songs where song.liked {
             dict[song.id] = true
+        }
+        if SpotifyAccountStore.shared.isLoggedIn {
+            let spotifyMap = (try? await SpotifyLibraryStore.shared.fetchLikedIdMap()) ?? [:]
+            for (key, isLiked) in spotifyMap where isLiked {
+                dict[key] = true
+            }
         }
         liked = dict
     }
 
     func toggle(song: SongItem) async {
         let videoId = song.videoId
-        let target = !isLiked(videoId: videoId)
+        let previousState = isLiked(videoId: videoId)
+        let target = !previousState
 
         var updated = liked
         updated[videoId] = target
         liked = updated
 
+        let spotifyConnected = SpotifyAccountStore.shared.isLoggedIn
+
         do {
-            if SettingsStore.shared.librarySource == .spotify {
+            if target {
+                try await SyncBridge.mutations.likeSong(videoId: videoId)
+            } else {
+                try await SyncBridge.mutations.unlikeSong(videoId: videoId)
+            }
+
+            if spotifyConnected {
                 try await SpotifyLibraryService.shared.setTrackLiked(song: song, liked: target)
                 await refresh()
-            } else {
-                if target {
-                    try await SyncBridge.mutations.likeSong(videoId: videoId)
-                } else {
-                    try await SyncBridge.mutations.unlikeSong(videoId: videoId)
-                }
             }
+
             if target, SettingsStore.shared.autoDownloadOnLike {
                 await DownloadManager.shared.download(song: song)
             }
@@ -88,8 +91,18 @@ class LikeStore: ObservableObject {
             }
         } catch {
             var reverted = liked
-            reverted[videoId] = !target
+            reverted[videoId] = previousState
             liked = reverted
+
+            if spotifyConnected {
+                try? await SpotifyLibraryService.shared.setTrackLiked(song: song, liked: previousState)
+            }
+            if previousState {
+                try? await SyncBridge.mutations.likeSong(videoId: videoId)
+            } else {
+                try? await SyncBridge.mutations.unlikeSong(videoId: videoId)
+            }
+            await refresh()
             Log.sync.error("toggleLike failed for videoId=\(videoId) target=\(target) error: \(error) (\(error.localizedDescription))")
         }
     }
