@@ -45,12 +45,7 @@ enum PlaybackQueue {
         }
         let anchorToken = NowPlaying.shared.currentLoadToken
         Task {
-            let radio: (songs: [SongItem], currentIndex: Int)?
-            if SettingsStore.shared.librarySource == .spotify, SpotifyAccountStore.shared.isLoggedIn {
-                radio = await SpotifyRadioService.shared.fetchRadio(for: song, options: options)
-            } else {
-                radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId, options: options)
-            }
+            let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId, options: options)
             guard let radio, !radio.songs.isEmpty else { return }
             guard NowPlaying.shared.currentLoadToken == anchorToken || NowPlaying.shared.videoId == song.videoId else { return }
             let anchor = NowPlaying.shared.currentSong ?? song
@@ -65,12 +60,7 @@ enum PlaybackQueue {
         NowPlaying.shared.playCurrentSong(logContext: "playSingleWithRadio")
         let anchorToken = NowPlaying.shared.currentLoadToken
         Task { @MainActor in
-            let radio: (songs: [SongItem], currentIndex: Int)?
-            if SettingsStore.shared.librarySource == .spotify, SpotifyAccountStore.shared.isLoggedIn {
-                radio = await SpotifyRadioService.shared.fetchRadio(for: song)
-            } else {
-                radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId)
-            }
+            let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId)
             guard let radio, !radio.songs.isEmpty,
                   NowPlaying.shared.currentLoadToken == anchorToken else { return }
             let anchor = NowPlaying.shared.currentSong ?? song
