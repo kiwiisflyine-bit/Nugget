@@ -9,14 +9,14 @@ struct IntegrationsSettingsView: View {
     var body: some View {
         List {
             Section {
+                SettingsNavigationRow("Spotify", icon: "waveform.circle") {
+                    SpotifyIntegrationView()
+                }
                 SettingsNavigationRow("Discord", icon: "gamecontroller") {
                     DiscordSettingsView()
                 }
                 SettingsNavigationRow("Last.fm", icon: "music.note") {
                     LastFMSettingsView()
-                }
-                SettingsNavigationRow("Canvas", icon: "film") {
-                    CanvasSettingsView()
                 }
                 SettingsNavigationRow("SponsorBlock", icon: "forward.end") {
                     SponsorBlockSettingsView()
