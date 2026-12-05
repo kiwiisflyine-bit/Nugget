@@ -432,27 +432,10 @@ final class NowPlaying {
     }
 
     private func autoplaySimilar(from videoId: String) {
-        let seedSong = currentSong ?? SongItem(
-            videoId: videoId,
-            title: title,
-            artists: artists,
-            album: albumTitle.isEmpty ? nil : albumTitle,
-            albumId: nil,
-            duration: Int(duration),
-            thumbnailUrl: nil,
-            isExplicit: false,
-            playlistId: nil
-        )
         Task {
             do {
-                let songs: [SongItem]
-                if SettingsStore.shared.librarySource == .spotify, SpotifyAccountStore.shared.isLoggedIn {
-                    let similar = await SpotifyRadioService.shared.fetchSimilarTracks(for: seedSong, limit: 25)
-                    songs = similar
-                } else {
-                    let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
-                    songs = radio.songs
-                }
+                let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
+                let songs = radio.songs
                 guard !songs.isEmpty else {
                     isPlaying = false
                     PlayerController.shared.endTransitionBackgroundTask()
@@ -612,7 +595,7 @@ final class NowPlaying {
         Task.detached(priority: .userInitiated) { [weak self] in
             let prepared = Self.prepareArtwork(image)
             let colors = prepared.extractDominantColors()
-            await MainActor.run {
+            await MainActor.run { [weak self] in
                 guard let owner = self, owner.videoId == targetVideoId else { return }
                 owner.thumbnailUIImage = prepared
                 owner.thumbnailImage = Image(uiImage: prepared)
