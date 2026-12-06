@@ -390,16 +390,40 @@ struct AlbumDetailView: View {
 
     // MARK: - Actions
 
+    private func albumContextTitle(for album: AlbumDetailInfo) -> String {
+        let trimmed = album.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Album" : trimmed
+    }
+
     private func playAll(_ album: AlbumDetailInfo) {
-        PlaybackQueue.play(album.songs, log: Log.albumDetail, context: "Playing from album \(album.title)")
+        PlaybackQueue.play(
+            album.songs,
+            contextTitle: albumContextTitle(for: album),
+            isAlbumQueue: true,
+            log: Log.albumDetail,
+            context: "Playing from album \(album.title)"
+        )
     }
 
     private func shufflePlay(_ album: AlbumDetailInfo) {
-        PlaybackQueue.playShuffled(album.songs, log: Log.albumDetail, context: "Shuffle playing from album \(album.title)")
+        PlaybackQueue.playShuffled(
+            album.songs,
+            contextTitle: albumContextTitle(for: album),
+            isAlbumQueue: true,
+            log: Log.albumDetail,
+            context: "Shuffle playing from album \(album.title)"
+        )
     }
 
     private func playSong(_ song: SongItem, in album: AlbumDetailInfo) {
-        PlaybackQueue.play(song, in: album.songs, log: Log.albumDetail, context: "Playing \(song.title)")
+        PlaybackQueue.play(
+            song,
+            in: album.songs,
+            contextTitle: albumContextTitle(for: album),
+            isAlbumQueue: true,
+            log: Log.albumDetail,
+            context: "Playing \(song.title)"
+        )
     }
 
     // MARK: - Helpers
