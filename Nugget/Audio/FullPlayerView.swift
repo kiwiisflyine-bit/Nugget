@@ -40,6 +40,17 @@ struct FullPlayerView: View {
     @State private var artworkEntryOffset: CGFloat = 0
     @State private var canvasDominantColors: [Color]?
 
+    private var topHeaderTitle: String {
+        if let contextTitle = np.playbackContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !contextTitle.isEmpty {
+            return contextTitle
+        }
+        if !np.title.isEmpty {
+            return "\(np.title) mix"
+        }
+        return ""
+    }
+
     private var currentTrackDownload: DownloadedTrackEntity? {
         guard let videoId = np.videoId else { return nil }
         return downloadManager.track(for: videoId)
@@ -160,19 +171,9 @@ struct FullPlayerView: View {
                         .ignoresSafeArea()
 
                     VStack(spacing: 0) {
-                        Capsule()
-                            .fill(primaryForeground.opacity(0.28))
-                            .frame(width: 36, height: 5)
-                            .padding(.top, 14)
-                            .padding(.bottom, 12)
-                            .contentShape(Rectangle().size(width: 60, height: 30))
-                            .onTapGesture {
-                                guard showLyrics else { return }
-                                withAnimation(.easeInOut(duration: 0.24)) {
-                                    showLyrics = false
-                                }
-                            }
-                            .accessibilityLabel(showLyrics ? "Close lyrics" : "Collapse player")
+                        topBar(horizontalPadding: horizontalPadding)
+                            .padding(.top, 44)
+                            .padding(.bottom, 8)
 
                         if showLyrics {
                             LyricsView(
@@ -279,6 +280,53 @@ struct FullPlayerView: View {
         )
     }
 
+    private func topBar(horizontalPadding: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                if showLyrics {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showLyrics = false
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        onCollapse()
+                    }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(primaryForeground)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showLyrics ? "Close lyrics" : "Collapse player")
+
+            Text(topHeaderTitle)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(primaryForeground)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+            if np.currentSong != nil {
+                PlayerOptionsButton(
+                    color: primaryForeground,
+                    systemImage: "ellipsis",
+                    fontSize: 18
+                ) {
+                    showSongMenu = true
+                }
+                .foregroundStyle(primaryForeground)
+                .tint(primaryForeground)
+                .environment(\.colorScheme, activeColorScheme)
+            } else {
+                Color.clear
+                    .frame(width: 36, height: 36)
+            }
+        }
+        .padding(.horizontal, max(16, horizontalPadding - 8))
+    }
+
     @ViewBuilder
     private var playerBackground: some View {
         if np.isVideoMode && np.hasVideo {
@@ -375,7 +423,7 @@ struct FullPlayerView: View {
     }
 
     private var titleAndActionsRow: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             PlayerTitleBlock(
                 title: np.title,
                 artist: np.displayArtist,
@@ -388,6 +436,7 @@ struct FullPlayerView: View {
                 is256AAC: effectiveIs256AAC,
                 isDownloaded: isCurrentSongDownloaded,
                 showsBadge: isCurrentSongDownloaded || !isAudioBadgeHiddenByUser,
+                placesBadgeOnTrailingEdge: true,
                 resetKey: "\(np.videoId ?? "")-\(np.queueIndex)",
                 onTitleTap: {
                     withAnimation(.easeInOut(duration: 0.16)) {
@@ -401,30 +450,18 @@ struct FullPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
-            HStack(spacing: 8) {
-                PlayerLikeButton(
-                    isYouTubeLiked: isYouTubeLiked,
-                    isSpotifyLiked: isSpotifyLiked,
-                    isSpotifyEnabled: isSpotifyEnabled,
-                    inactiveColor: primaryForeground
-                ) {
-                    guard let song = np.currentSong else { return }
-                    Task { await likeStore.toggle(song: song) }
-                }
-                .foregroundStyle(primaryForeground)
-                .tint(primaryForeground)
-                .environment(\.colorScheme, activeColorScheme)
-
-                if np.currentSong != nil {
-                    PlayerOptionsButton(color: primaryForeground) {
-                        showSongMenu = true
-                    }
-                    .foregroundStyle(primaryForeground)
-                    .tint(primaryForeground)
-                    .environment(\.colorScheme, activeColorScheme)
-                }
+            PlayerLikeButton(
+                isYouTubeLiked: isYouTubeLiked,
+                isSpotifyLiked: isSpotifyLiked,
+                isSpotifyEnabled: isSpotifyEnabled,
+                inactiveColor: primaryForeground
+            ) {
+                guard let song = np.currentSong else { return }
+                Task { await likeStore.toggle(song: song) }
             }
-            .offset(y: -4)
+            .foregroundStyle(primaryForeground)
+            .tint(primaryForeground)
+            .environment(\.colorScheme, activeColorScheme)
         }
     }
 
@@ -482,7 +519,8 @@ struct FullPlayerView: View {
     }
 
     private func artworkCard(maxHeight: CGFloat, horizontalPadding: CGFloat) -> some View {
-        ZStack {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return ZStack {
             artworkImage
             CanvasVideoView(
                 videoId: np.videoId,
@@ -496,6 +534,7 @@ struct FullPlayerView: View {
         }
         .aspectRatio(artworkAspectRatio, contentMode: .fit)
         .frame(maxHeight: maxHeight)
+        .clipShape(shape)
         .shadow(
             color: Color.black.opacity(activeColorScheme == .light ? 0.18 : 0.42),
             radius: 22,
@@ -515,7 +554,8 @@ struct FullPlayerView: View {
     }
 
     private var artworkImage: some View {
-        Group {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return Group {
             if let uiImage = np.thumbnailUIImage {
                 Image(uiImage: uiImage)
                     .resizable()
@@ -530,6 +570,7 @@ struct FullPlayerView: View {
                     }
             }
         }
+        .clipShape(shape)
     }
 
     private func progressSlider(horizontalPadding: CGFloat) -> some View {
