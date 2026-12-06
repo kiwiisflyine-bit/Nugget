@@ -696,46 +696,67 @@ private struct FullPlayerHeartShape: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height
+        let sx = w / 24.0
+        let sy = h / 24.0
+
+        // Standard cubic Bezier approximation for circular arcs (kappa = 4 * (sqrt(2) - 1) / 3)
+        let kappa: CGFloat = 0.5522847498
+        let r: CGFloat = 5.24 // ~5.24–5.26 radius in 24x24 viewBox
+        let handle = r * kappa
+
         var path = Path()
 
-        // Gentle center dip with rounded curvature
-        let topDip = CGPoint(x: w * 0.5, y: h * 0.27)
+        // Start at bottom tip (12, 21)
+        path.move(to: CGPoint(x: 12.0 * sx, y: 21.0 * sy))
 
-        // Wide rounded side anchor with no sharp V elbow
-        let leftFlank = CGPoint(x: w * 0.11, y: h * 0.46)
-        let rightFlank = CGPoint(x: w * 0.89, y: h * 0.46)
-
-        // Rounded bottom apex
-        let bottomTip = CGPoint(x: w * 0.50, y: h * 0.94)
-
-        path.move(to: topDip)
-
-        // Left upper lobe curving smoothly into the left flank
+        // Rounded bottom tip: a1 1 0 0 1-.71-.29
         path.addCurve(
-            to: leftFlank,
-            control1: CGPoint(x: w * 0.37, y: h * 0.05),
-            control2: CGPoint(x: w * 0.04, y: h * 0.12)
+            to: CGPoint(x: 11.29 * sx, y: 20.71 * sy),
+            control1: CGPoint(x: 11.65 * sx, y: 21.0 * sy),
+            control2: CGPoint(x: 11.45 * sx, y: 20.92 * sy)
         )
 
-        // Sweeping curved left lower arc into the rounded bottom tip
+        // Straight diagonal up to left lobe: l-7.77-7.78 -> (3.52, 12.93)
+        path.addLine(to: CGPoint(x: 3.52 * sx, y: 12.93 * sy))
+
+        // Left lobe arc from (3.52, 12.93) around (8.76, 9.21) to (11.29, 5.53)
         path.addCurve(
-            to: bottomTip,
-            control1: CGPoint(x: w * 0.16, y: h * 0.70),
-            control2: CGPoint(x: w * 0.36, y: h * 0.87)
+            to: CGPoint(x: 5.05 * sx, y: 4.0 * sy),
+            control1: CGPoint(x: (3.52 - handle * 0.7) * sx, y: 10.2 * sy),
+            control2: CGPoint(x: (5.05 - handle * 0.7) * sx, y: 6.7 * sy)
+        )
+        path.addCurve(
+            to: CGPoint(x: 11.29 * sx, y: 5.53 * sy),
+            control1: CGPoint(x: 7.1 * sx, y: 1.9 * sy),
+            control2: CGPoint(x: 9.7 * sx, y: 2.6 * sy)
         )
 
-        // Sweeping curved right lower arc out of the rounded bottom tip
+        // Dip into center cleft: L12 6.61
+        path.addLine(to: CGPoint(x: 12.0 * sx, y: 6.61 * sy))
+
+        // Out of center cleft to right lobe: l1.08-1.08 -> (13.08, 5.53)
+        path.addLine(to: CGPoint(x: 13.08 * sx, y: 5.53 * sy))
+
+        // Right lobe arc from (13.08, 5.53) around (15.24, 9.21) to (20.48, 12.93)
         path.addCurve(
-            to: rightFlank,
-            control1: CGPoint(x: w * 0.64, y: h * 0.87),
-            control2: CGPoint(x: w * 0.84, y: h * 0.70)
+            to: CGPoint(x: 18.95 * sx, y: 4.0 * sy),
+            control1: CGPoint(x: 14.3 * sx, y: 2.6 * sy),
+            control2: CGPoint(x: 16.9 * sx, y: 1.9 * sy)
+        )
+        path.addCurve(
+            to: CGPoint(x: 20.48 * sx, y: 12.93 * sy),
+            control1: CGPoint(x: (18.95 + handle * 0.7) * sx, y: 6.7 * sy),
+            control2: CGPoint(x: (20.48 + handle * 0.7) * sx, y: 10.2 * sy)
         )
 
-        // Right upper lobe curving smoothly back into the center dip
+        // Straight diagonal down to right side of bottom tip: l-7.77 7.78 -> (12.71, 20.71)
+        path.addLine(to: CGPoint(x: 12.71 * sx, y: 20.71 * sy))
+
+        // Rounded bottom tip back to (12, 21): a1 1 0 0 1-1 .29
         path.addCurve(
-            to: topDip,
-            control1: CGPoint(x: w * 0.96, y: h * 0.12),
-            control2: CGPoint(x: w * 0.63, y: h * 0.05)
+            to: CGPoint(x: 12.0 * sx, y: 21.0 * sy),
+            control1: CGPoint(x: 12.55 * sx, y: 20.92 * sy),
+            control2: CGPoint(x: 12.35 * sx, y: 21.0 * sy)
         )
 
         path.closeSubpath()
