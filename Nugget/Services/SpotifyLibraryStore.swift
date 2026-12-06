@@ -354,7 +354,7 @@ actor SpotifyLibraryStore {
     @discardableResult
     func recordPlay(videoId: String) async throws -> Bool {
         let spotifyId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: videoId)
-        var targetTrack: SpotifyTrackEntity? = try await db.read { db in
+        let targetTrack: SpotifyTrackEntity? = try await db.read { db in
             if let spotifyId {
                 return try SpotifyTrackEntity.fetchOne(db, key: spotifyId)
             } else {
@@ -370,8 +370,9 @@ actor SpotifyLibraryStore {
         }
         track.lastPlayedAt = Date()
         track.playCount += 1
+        let updatedTrack = track
         try await db.write { db in
-            try track.save(db)
+            try updatedTrack.save(db)
         }
         return true
     }
