@@ -198,20 +198,20 @@ struct FullPlayerView: View {
 
                         if showLyrics {
                             LyricsView(
-                                showLyrics: \$showLyrics,
-                                pendingRoute: \$pendingRoute,
+                                showLyrics: $showLyrics,
+                                pendingRoute: $pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else if np.isVideoMode && np.hasVideo {
                             musicVideoContent
                         } else if showQueue {
                             QueueView(
-                                showQueue: \$showQueue,
-                                isShuffleOn: \$np.isShuffleOn,
-                                isRepeatOn: \$np.isRepeatOn,
-                                editingProgress: \$editingProgress,
-                                isEditingSlider: \$isEditingSlider,
-                                pendingRoute: \$pendingRoute,
+                                showQueue: $showQueue,
+                                isShuffleOn: $np.isShuffleOn,
+                                isRepeatOn: $np.isRepeatOn,
+                                editingProgress: $editingProgress,
+                                isEditingSlider: $isEditingSlider,
+                                pendingRoute: $pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else {
@@ -245,9 +245,9 @@ struct FullPlayerView: View {
                             .padding(.bottom, isCompact ? 2 : 8)
 
                             SecondaryActionsRow(
-                                showLyrics: \$showLyrics,
-                                showQueue: \$showQueue,
-                                isRepeatOn: \$np.isRepeatOn
+                                showLyrics: $showLyrics,
+                                showQueue: $showQueue,
+                                isRepeatOn: $np.isRepeatOn
                             )
                             .foregroundStyle(secondaryForeground)
                             .tint(primaryForeground)
@@ -290,14 +290,14 @@ struct FullPlayerView: View {
         }
         .task { np.preloadNeighborArtwork() }
         .task(id: np.videoId) { preloadLyrics() }
-        .sheet(isPresented: \$showSongMenu) {
+        .sheet(isPresented: $showSongMenu) {
             if let song = np.currentSong {
                 PlayerMenuSheet(song: song, onCollapseRequest: { onCollapse() })
             }
         }
         .background(
             Color.clear
-                .detailRouteSheet(item: \$pendingRoute)
+                .detailRouteSheet(item: $pendingRoute)
         )
     }
 
@@ -516,12 +516,12 @@ struct FullPlayerView: View {
             musicVideoStage
 
             QueueView(
-                showQueue: \$showQueue,
-                isShuffleOn: \$np.isShuffleOn,
-                isRepeatOn: \$np.isRepeatOn,
-                editingProgress: \$editingProgress,
-                isEditingSlider: \$isEditingSlider,
-                pendingRoute: \$pendingRoute,
+                showQueue: $showQueue,
+                isShuffleOn: $np.isShuffleOn,
+                isRepeatOn: $np.isRepeatOn,
+                editingProgress: $editingProgress,
+                isEditingSlider: $isEditingSlider,
+                pendingRoute: $pendingRoute,
                 progressSlider: { progressSlider(horizontalPadding: 32) },
                 isVideoMode: true
             )
@@ -555,7 +555,7 @@ struct FullPlayerView: View {
                 album: np.albumTitle.isEmpty ? nil : np.albumTitle,
                 isPlaying: np.isPlaying,
                 enabled: settings.canvasEnabled,
-                onDominantColorsChange: { canvasDominantColors = \$0 }
+                onDominantColorsChange: { canvasDominantColors = $0 }
             )
         }
         .aspectRatio(artworkAspectRatio, contentMode: .fit)
@@ -604,7 +604,7 @@ struct FullPlayerView: View {
             ProgressBar(
                 progress: Binding(
                     get: { isEditingSlider ? editingProgress : np.progress },
-                    set: { editingProgress = \$0 }
+                    set: { editingProgress = $0 }
                 ),
                 accentColor: primaryForeground,
                 isPlaying: np.isPlaying,
