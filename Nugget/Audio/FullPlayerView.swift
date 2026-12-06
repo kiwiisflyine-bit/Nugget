@@ -30,9 +30,6 @@ struct FullPlayerView: View {
         guard let song = np.currentSong else { return false }
         return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
-    private var isAnyLiked: Bool {
-        isYouTubeLiked || isSpotifyLiked
-    }
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var pendingRoute: DetailRoute?
@@ -181,8 +178,8 @@ struct FullPlayerView: View {
                 let horizontalPadding: CGFloat = geometry.size.width < 375 ? 24 : 32
                 let isCompact = geometry.size.height < 700
                 let maxCardHeight = min(
-                    geometry.size.height * (isCompact ? 0.34 : 0.40),
-                    360
+                    geometry.size.height * (isCompact ? 0.35 : 0.41),
+                    368
                 )
 
                 ZStack(alignment: .center) {
@@ -194,7 +191,7 @@ struct FullPlayerView: View {
                     VStack(spacing: 0) {
                         topBar(horizontalPadding: horizontalPadding)
                             .padding(.top, 56)
-                            .padding(.bottom, 10)
+                            .padding(.bottom, 4)
 
                         if showLyrics {
                             LyricsView(
@@ -215,19 +212,19 @@ struct FullPlayerView: View {
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else {
-                            Spacer(minLength: isCompact ? 6 : 14)
+                            Spacer(minLength: isCompact ? 2 : 6)
 
                             artworkCard(maxHeight: maxCardHeight, horizontalPadding: horizontalPadding)
 
-                            Spacer(minLength: isCompact ? 10 : 18)
+                            Spacer(minLength: isCompact ? 8 : 14)
 
                             titleAndActionsRow
                                 .padding(.horizontal, horizontalPadding)
-                                .padding(.bottom, isCompact ? 10 : 14)
+                                .padding(.bottom, isCompact ? 8 : 12)
 
                             progressSlider(horizontalPadding: horizontalPadding)
                                 .padding(.top, 2)
-                                .padding(.bottom, isCompact ? 8 : 12)
+                                .padding(.bottom, isCompact ? 6 : 10)
 
                             PlaybackControlsRow(
                                 isPlaying: np.isPlaying,
@@ -242,7 +239,7 @@ struct FullPlayerView: View {
                             .environment(\.colorScheme, activeColorScheme)
                             .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
                             .scaleEffect(isCompact ? 0.94 : 1)
-                            .padding(.bottom, isCompact ? 4 : 10)
+                            .padding(.bottom, isCompact ? 2 : 8)
 
                             SecondaryActionsRow(
                                 showLyrics: $showLyrics,
@@ -255,7 +252,7 @@ struct FullPlayerView: View {
                             .padding(.horizontal, horizontalPadding - 10)
                             .scaleEffect(isCompact ? 0.94 : 1)
 
-                            Spacer(minLength: isCompact ? 6 : 12)
+                            Spacer(minLength: isCompact ? 4 : 8)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -317,7 +314,8 @@ struct FullPlayerView: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(primaryForeground)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(showLyrics ? "Close lyrics" : "Collapse player")
@@ -330,23 +328,26 @@ struct FullPlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
 
             if np.currentSong != nil {
-                PlayerOptionsButton(
-                    color: primaryForeground,
-                    systemImage: "ellipsis",
-                    fontSize: 18
-                ) {
+                Button {
                     showSongMenu = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(primaryForeground)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
-                .frame(width: 40, height: 40)
+                .buttonStyle(.plain)
                 .foregroundStyle(primaryForeground)
                 .tint(primaryForeground)
                 .environment(\.colorScheme, activeColorScheme)
+                .accessibilityLabel("More options")
             } else {
                 Color.clear
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
             }
         }
-        .padding(.horizontal, max(16, horizontalPadding - 8))
+        .padding(.horizontal, max(12, horizontalPadding - 12))
     }
 
     @ViewBuilder
@@ -476,13 +477,17 @@ struct FullPlayerView: View {
                 guard let song = np.currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
             } label: {
-                Image(systemName: isAnyLiked ? "heart.fill" : "heart")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(isAnyLiked ? Color.white : primaryForeground.opacity(0.82))
-                    .frame(width: 44, height: 48)
+                FullPlayerPlatformHeartIcon(
+                    isYouTubeLiked: isYouTubeLiked,
+                    isSpotifyLiked: isSpotifyLiked,
+                    outlineColor: primaryForeground.opacity(0.85),
+                    fillColor: Color.white
+                )
+                .frame(width: 48, height: 48)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isAnyLiked ? "Unlike" : "Like")
+            .accessibilityLabel("Like")
         }
     }
 
@@ -500,6 +505,7 @@ struct FullPlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.48), in: Circle())
+                        .contentShape(Circle())
                 }
                 .accessibilityLabel("Return to artwork player")
 
@@ -643,6 +649,89 @@ struct FullPlayerView: View {
             }
         }
         .padding(.horizontal, horizontalPadding)
+    }
+}
+
+private struct FullPlayerPlatformHeartIcon: View {
+    let isYouTubeLiked: Bool
+    let isSpotifyLiked: Bool
+    let outlineColor: Color
+    let fillColor: Color
+
+    var body: some View {
+        ZStack {
+            if isYouTubeLiked && isSpotifyLiked {
+                FullPlayerHeartShape()
+                    .fill(fillColor)
+            } else if isYouTubeLiked {
+                FullPlayerHeartShape()
+                    .fill(fillColor)
+                    .mask(alignment: .leading) {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .frame(width: geo.size.width * 0.5, height: geo.size.height)
+                        }
+                    }
+            } else if isSpotifyLiked {
+                FullPlayerHeartShape()
+                    .fill(fillColor)
+                    .mask(alignment: .trailing) {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .frame(width: geo.size.width * 0.5, height: geo.size.height)
+                        }
+                    }
+            }
+
+            FullPlayerHeartShape()
+                .stroke(
+                    (isYouTubeLiked || isSpotifyLiked) ? fillColor : outlineColor,
+                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                )
+        }
+        .frame(width: 30, height: 27)
+    }
+}
+
+private struct FullPlayerHeartShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+
+        path.move(to: CGPoint(x: w * 0.5, y: h * 0.90))
+        path.addCurve(
+            to: CGPoint(x: w * 0.05, y: h * 0.36),
+            control1: CGPoint(x: w * 0.22, y: h * 0.72),
+            control2: CGPoint(x: w * 0.05, y: h * 0.55)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.275, y: h * 0.10),
+            control1: CGPoint(x: w * 0.05, y: h * 0.19),
+            control2: CGPoint(x: w * 0.16, y: h * 0.10)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.5, y: h * 0.25),
+            control1: CGPoint(x: w * 0.38, y: h * 0.10),
+            control2: CGPoint(x: w * 0.46, y: h * 0.16)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.725, y: h * 0.10),
+            control1: CGPoint(x: w * 0.54, y: h * 0.16),
+            control2: CGPoint(x: w * 0.62, y: h * 0.10)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.95, y: h * 0.36),
+            control1: CGPoint(x: w * 0.84, y: h * 0.10),
+            control2: CGPoint(x: w * 0.95, y: h * 0.19)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.5, y: h * 0.90),
+            control1: CGPoint(x: w * 0.95, y: h * 0.55),
+            control2: CGPoint(x: w * 0.78, y: h * 0.72)
+        )
+        path.closeSubpath()
+        return path
     }
 }
 
