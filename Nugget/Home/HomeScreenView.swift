@@ -75,9 +75,9 @@ struct HomeScreenView: View {
     private var homescreenContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if !viewModel.displayedChips.isEmpty {
+                if let chips = viewModel.homePage?.chips, !chips.isEmpty {
                     ChipsRowView(
-                        chips: viewModel.displayedChips,
+                        chips: chips,
                         selectedChip: viewModel.selectedChip,
                         onChipTap: { viewModel.toggleChip($0) }
                     )
