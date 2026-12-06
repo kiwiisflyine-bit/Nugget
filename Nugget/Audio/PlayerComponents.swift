@@ -75,11 +75,11 @@ struct PlayerPlayPauseButton: View {
             ZStack {
                 Circle()
                     .fill(circleFill)
-                    .frame(width: 58, height: 58)
+                    .frame(width: 66, height: 66)
 
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .id(isPlaying)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(glyphColor)
                     .offset(x: isPlaying ? 0 : 1.5)
                     .transition(
@@ -89,10 +89,11 @@ struct PlayerPlayPauseButton: View {
                         )
                     )
             }
-            .frame(width: 58, height: 58)
+            .frame(width: 66, height: 66)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .frame(width: 80, height: 80)
+        .frame(width: 84, height: 84)
         .animation(.easeInOut(duration: Self.transitionDuration), value: isPlaying)
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
     }
@@ -116,7 +117,10 @@ struct PlaybackControlsRow: View {
                 Image(systemName: "backward.fill")
                     .font(.title)
                     .foregroundStyle(ink)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
             .disabled(!hasPrevious)
             .opacity(hasPrevious ? 1 : 0.3)
             .frame(maxWidth: .infinity)
@@ -129,7 +133,10 @@ struct PlaybackControlsRow: View {
                 Image(systemName: "forward.fill")
                     .font(.title)
                     .foregroundStyle(ink)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
             .disabled(!hasNext)
             .opacity(hasNext ? 1 : 0.3)
             .frame(maxWidth: .infinity)
