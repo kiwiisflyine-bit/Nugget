@@ -38,6 +38,13 @@ struct SpotifyPlaylistDetailView: View {
         self.isLikedSongs = likedSongs
     }
 
+    private var queueContextTitle: String {
+        if isLikedSongs {
+            return "Liked Songs from Spotify"
+        }
+        return title.isEmpty ? "Playlist" : title
+    }
+
     var body: some View {
         ScrollView {
             if isLoading && songs.isEmpty {
@@ -79,7 +86,13 @@ struct SpotifyPlaylistDetailView: View {
                             SongRowView(
                                 song: song,
                                 onTap: {
-                                    PlaybackQueue.play(song, in: songs, log: Log.spotify, context: "spotifyPlaylist")
+                                    PlaybackQueue.play(
+                                        song,
+                                        in: songs,
+                                        contextTitle: queueContextTitle,
+                                        log: Log.spotify,
+                                        context: "spotifyPlaylist"
+                                    )
                                 },
                                 onNavigate: { pendingRoute = $0 }
                             )
@@ -180,8 +193,22 @@ struct SpotifyPlaylistDetailView: View {
             PlaybackControlsView(
                 accent: settings.accentColor,
                 showsMore: true,
-                onPlay: { PlaybackQueue.play(songs, log: Log.spotify, context: "spotifyPlayAll") },
-                onShuffle: { PlaybackQueue.playShuffled(songs, log: Log.spotify, context: "spotifyShuffle") },
+                onPlay: {
+                    PlaybackQueue.play(
+                        songs,
+                        contextTitle: queueContextTitle,
+                        log: Log.spotify,
+                        context: "spotifyPlayAll"
+                    )
+                },
+                onShuffle: {
+                    PlaybackQueue.playShuffled(
+                        songs,
+                        contextTitle: queueContextTitle,
+                        log: Log.spotify,
+                        context: "spotifyShuffle"
+                    )
+                },
                 onMore: { showMoreSheet = true }
             )
         }
@@ -310,8 +337,22 @@ struct SpotifyAlbumDetailView: View {
                         PlaybackControlsView(
                             accent: settings.accentColor,
                             showsMore: true,
-                            onPlay: { PlaybackQueue.play(songs, log: Log.spotify, context: "spotifyAlbumAll") },
-                            onShuffle: { PlaybackQueue.playShuffled(songs, log: Log.spotify, context: "spotifyAlbumShuffle") },
+                            onPlay: {
+                                PlaybackQueue.play(
+                                    songs,
+                                    contextTitle: album?.title,
+                                    log: Log.spotify,
+                                    context: "spotifyAlbumAll"
+                                )
+                            },
+                            onShuffle: {
+                                PlaybackQueue.playShuffled(
+                                    songs,
+                                    contextTitle: album?.title,
+                                    log: Log.spotify,
+                                    context: "spotifyAlbumShuffle"
+                                )
+                            },
                             onMore: { showMoreSheet = true }
                         )
                     }
@@ -321,7 +362,13 @@ struct SpotifyAlbumDetailView: View {
                         SongRowView(
                             song: song,
                             onTap: {
-                                PlaybackQueue.play(song, in: songs, log: Log.spotify, context: "spotifyAlbum")
+                                PlaybackQueue.play(
+                                    song,
+                                    in: songs,
+                                    contextTitle: album?.title,
+                                    log: Log.spotify,
+                                    context: "spotifyAlbum"
+                                )
                             },
                             onNavigate: { pendingRoute = $0 }
                         )
@@ -426,8 +473,22 @@ struct SpotifyArtistDetailView: View {
                             PlaybackControlsView(
                                 accent: settings.accentColor,
                                 showsMore: false,
-                                onPlay: { PlaybackQueue.play(topSongs, log: Log.spotify, context: "spotifyArtistAll") },
-                                onShuffle: { PlaybackQueue.playShuffled(topSongs, log: Log.spotify, context: "spotifyArtistShuffle") }
+                                onPlay: {
+                                    PlaybackQueue.play(
+                                        topSongs,
+                                        contextTitle: artist?.name,
+                                        log: Log.spotify,
+                                        context: "spotifyArtistAll"
+                                    )
+                                },
+                                onShuffle: {
+                                    PlaybackQueue.playShuffled(
+                                        topSongs,
+                                        contextTitle: artist?.name,
+                                        log: Log.spotify,
+                                        context: "spotifyArtistShuffle"
+                                    )
+                                }
                             )
                         }
                     }
@@ -445,7 +506,13 @@ struct SpotifyArtistDetailView: View {
                                 SongRowView(
                                     song: song,
                                     onTap: {
-                                        PlaybackQueue.play(song, in: topSongs, log: Log.spotify, context: "spotifyArtist")
+                                        PlaybackQueue.play(
+                                            song,
+                                            in: topSongs,
+                                            contextTitle: artist?.name,
+                                            log: Log.spotify,
+                                            context: "spotifyArtist"
+                                        )
                                     },
                                     onNavigate: { pendingRoute = $0 }
                                 )
