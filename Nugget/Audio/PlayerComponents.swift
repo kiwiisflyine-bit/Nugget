@@ -62,13 +62,26 @@ struct PlayerPlayPauseButton: View {
 
     private static let transitionDuration: TimeInterval = 0.16
 
+    private var circleFill: Color {
+        colorScheme == .light ? .black : .white
+    }
+
+    private var glyphColor: Color {
+        colorScheme == .light ? .white : .black
+    }
+
     var body: some View {
         Button(action: action) {
             ZStack {
+                Circle()
+                    .fill(circleFill)
+                    .frame(width: 58, height: 58)
+
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .id(isPlaying)
-                    .font(.system(size: 42, weight: .regular))
-                    .foregroundStyle(playerInkColor(for: colorScheme))
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(glyphColor)
+                    .offset(x: isPlaying ? 0 : 1.5)
                     .transition(
                         .asymmetric(
                             insertion: .scale(scale: 0.86).combined(with: .opacity),
@@ -76,7 +89,7 @@ struct PlayerPlayPauseButton: View {
                         )
                     )
             }
-            .frame(width: 56, height: 56)
+            .frame(width: 58, height: 58)
         }
         .buttonStyle(.plain)
         .frame(width: 80, height: 80)
