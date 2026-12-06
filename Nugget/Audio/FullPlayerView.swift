@@ -30,8 +30,8 @@ struct FullPlayerView: View {
         guard let song = np.currentSong else { return false }
         return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
-    private var isSpotifyEnabled: Bool {
-        likeStore.isSpotifyIntegrationEnabled
+    private var isAnyLiked: Bool {
+        isYouTubeLiked || isSpotifyLiked
     }
     @State private var showLyrics = false
     @State private var showQueue = false
@@ -40,10 +40,23 @@ struct FullPlayerView: View {
     @State private var artworkEntryOffset: CGFloat = 0
     @State private var canvasDominantColors: [Color]?
 
+    private var trimmedAlbumTitle: String? {
+        let album = np.albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return album.isEmpty ? nil : album
+    }
+
     private var topHeaderTitle: String {
         if let contextTitle = np.playbackContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            !contextTitle.isEmpty {
+            let lowerContext = contextTitle.lowercased()
+            let lowerTitle = np.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if lowerContext == "\(lowerTitle) mix", let album = trimmedAlbumTitle {
+                return album
+            }
             return contextTitle
+        }
+        if let album = trimmedAlbumTitle {
+            return album
         }
         if !np.title.isEmpty {
             return "\(np.title) mix"
@@ -61,18 +74,22 @@ struct FullPlayerView: View {
         return downloadManager.isDownloaded(videoId: videoId)
     }
 
-    private var effectiveIs256AAC: Bool {
-        if let track = currentTrackDownload {
-            return track.is256AAC
-        }
-        return np.is256AAC
-    }
-
     private var effectiveAudioBadge: String? {
-        if let track = currentTrackDownload, let badge = track.audioBadgeText {
+        if let track = currentTrackDownload, let badge = track.audioBadgeText, !badge.isEmpty {
             return badge
         }
-        return np.audioBadge
+        if let badge = np.audioBadge, !badge.isEmpty {
+            return badge
+        }
+        return nil
+    }
+
+    private var seekbarStatusText: String? {
+        guard !isAudioBadgeHiddenByUser else { return nil }
+        guard let badge = effectiveAudioBadge?.uppercased(), !badge.isEmpty else {
+            return isCurrentSongDownloaded ? "SAVED" : nil
+        }
+        return isCurrentSongDownloaded ? "\(badge) | Saved" : badge
     }
 
     private var activeColorScheme: ColorScheme {
@@ -89,6 +106,10 @@ struct FullPlayerView: View {
 
     private var secondaryForeground: Color {
         isLightTheme ? Color.black.opacity(0.65) : Color.white.opacity(0.65)
+    }
+
+    private var mutedGreyText: Color {
+        isLightTheme ? Color.black.opacity(0.45) : Color.white.opacity(0.45)
     }
 
     private var accentSeedColor: Color {
@@ -172,8 +193,8 @@ struct FullPlayerView: View {
 
                     VStack(spacing: 0) {
                         topBar(horizontalPadding: horizontalPadding)
-                            .padding(.top, 44)
-                            .padding(.bottom, 8)
+                            .padding(.top, 56)
+                            .padding(.bottom, 10)
 
                         if showLyrics {
                             LyricsView(
@@ -296,7 +317,7 @@ struct FullPlayerView: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(primaryForeground)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(showLyrics ? "Close lyrics" : "Collapse player")
@@ -316,12 +337,13 @@ struct FullPlayerView: View {
                 ) {
                     showSongMenu = true
                 }
+                .frame(width: 40, height: 40)
                 .foregroundStyle(primaryForeground)
                 .tint(primaryForeground)
                 .environment(\.colorScheme, activeColorScheme)
             } else {
                 Color.clear
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
             }
         }
         .padding(.horizontal, max(16, horizontalPadding - 8))
@@ -423,7 +445,7 @@ struct FullPlayerView: View {
     }
 
     private var titleAndActionsRow: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 14) {
             PlayerTitleBlock(
                 title: np.title,
                 artist: np.displayArtist,
@@ -432,11 +454,11 @@ struct FullPlayerView: View {
                 titleHeight: 28,
                 titleColor: primaryForeground,
                 artistColor: secondaryForeground,
-                badge: effectiveAudioBadge,
-                is256AAC: effectiveIs256AAC,
-                isDownloaded: isCurrentSongDownloaded,
-                showsBadge: isCurrentSongDownloaded || !isAudioBadgeHiddenByUser,
-                placesBadgeOnTrailingEdge: true,
+                badge: nil,
+                is256AAC: false,
+                isDownloaded: false,
+                showsBadge: false,
+                placesBadgeOnTrailingEdge: false,
                 resetKey: "\(np.videoId ?? "")-\(np.queueIndex)",
                 onTitleTap: {
                     withAnimation(.easeInOut(duration: 0.16)) {
@@ -450,18 +472,17 @@ struct FullPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
-            PlayerLikeButton(
-                isYouTubeLiked: isYouTubeLiked,
-                isSpotifyLiked: isSpotifyLiked,
-                isSpotifyEnabled: isSpotifyEnabled,
-                inactiveColor: primaryForeground
-            ) {
+            Button {
                 guard let song = np.currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
+            } label: {
+                Image(systemName: isAnyLiked ? "heart.fill" : "heart")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(isAnyLiked ? Color.white : primaryForeground.opacity(0.82))
+                    .frame(width: 44, height: 48)
             }
-            .foregroundStyle(primaryForeground)
-            .tint(primaryForeground)
-            .environment(\.colorScheme, activeColorScheme)
+            .buttonStyle(.plain)
+            .accessibilityLabel(isAnyLiked ? "Unlike" : "Like")
         }
     }
 
@@ -598,14 +619,23 @@ struct FullPlayerView: View {
             .tint(primaryForeground)
             .environment(\.colorScheme, activeColorScheme)
 
-            HStack {
+            HStack(spacing: 8) {
                 Text(DurationFormat.playbackTime(isEditingSlider
                     ? TimeInterval(editingProgress) * np.duration
                     : np.currentTime))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(secondaryForeground)
 
-                Spacer()
+                Spacer(minLength: 4)
+
+                if let statusText = seekbarStatusText {
+                    Text(statusText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(mutedGreyText)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
 
                 Text(DurationFormat.playbackTime(np.duration))
                     .font(.caption2.monospacedDigit())
