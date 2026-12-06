@@ -480,7 +480,7 @@ struct FullPlayerView: View {
                     isYouTubeLiked: isYouTubeLiked,
                     isSpotifyLiked: isSpotifyLiked,
                     outlineColor: primaryForeground.opacity(0.85),
-                    fillColor: Color.white
+                    fillColor: primaryForeground
                 )
                 .frame(width: 48, height: 48)
                 .contentShape(Circle())
@@ -657,38 +657,47 @@ private struct FullPlayerPlatformHeartIcon: View {
     let outlineColor: Color
     let fillColor: Color
 
+    private var isAnyLiked: Bool {
+        isYouTubeLiked || isSpotifyLiked
+    }
+
+    private var badgeLetter: String? {
+        if isYouTubeLiked && isSpotifyLiked {
+            return nil
+        } else if isYouTubeLiked {
+            return "Y"
+        } else if isSpotifyLiked {
+            return "S"
+        } else {
+            return nil
+        }
+    }
+
     var body: some View {
         ZStack {
-            if isYouTubeLiked && isSpotifyLiked {
-                FullPlayerHeartShape()
-                    .fill(fillColor)
-            } else if isYouTubeLiked {
-                FullPlayerHeartShape()
-                    .fill(fillColor)
-                    .mask(alignment: .leading) {
-                        GeometryReader { geo in
-                            Rectangle()
-                                .frame(width: geo.size.width * 0.5, height: geo.size.height)
-                        }
+            if isAnyLiked {
+                ZStack {
+                    FullPlayerHeartShape()
+                        .fill(fillColor)
+
+                    if let letter = badgeLetter {
+                        Text(letter)
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.black)
+                            .offset(y: -1)
+                            .blendMode(.destinationOut)
                     }
-            } else if isSpotifyLiked {
-                FullPlayerHeartShape()
-                    .fill(fillColor)
-                    .mask(alignment: .trailing) {
-                        GeometryReader { geo in
-                            Rectangle()
-                                .frame(width: geo.size.width * 0.5, height: geo.size.height)
-                        }
-                    }
+                }
+                .compositingGroup()
             }
 
             FullPlayerHeartShape()
                 .stroke(
-                    (isYouTubeLiked || isSpotifyLiked) ? fillColor : outlineColor,
+                    isAnyLiked ? fillColor : outlineColor,
                     style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
                 )
         }
-        .frame(width: 30, height: 27)
+        .frame(width: 26, height: 26)
     }
 }
 
@@ -699,27 +708,22 @@ private struct FullPlayerHeartShape: Shape {
         let sx = w / 24.0
         let sy = h / 24.0
 
-        // Standard cubic Bezier approximation for circular arcs (kappa = 4 * (sqrt(2) - 1) / 3)
         let kappa: CGFloat = 0.5522847498
-        let r: CGFloat = 5.24 // ~5.24–5.26 radius in 24x24 viewBox
+        let r: CGFloat = 5.24
         let handle = r * kappa
 
         var path = Path()
 
-        // Start at bottom tip (12, 21)
         path.move(to: CGPoint(x: 12.0 * sx, y: 21.0 * sy))
 
-        // Rounded bottom tip: a1 1 0 0 1-.71-.29
         path.addCurve(
             to: CGPoint(x: 11.29 * sx, y: 20.71 * sy),
             control1: CGPoint(x: 11.65 * sx, y: 21.0 * sy),
             control2: CGPoint(x: 11.45 * sx, y: 20.92 * sy)
         )
 
-        // Straight diagonal up to left lobe: l-7.77-7.78 -> (3.52, 12.93)
         path.addLine(to: CGPoint(x: 3.52 * sx, y: 12.93 * sy))
 
-        // Left lobe arc from (3.52, 12.93) around (8.76, 9.21) to (11.29, 5.53)
         path.addCurve(
             to: CGPoint(x: 5.05 * sx, y: 4.0 * sy),
             control1: CGPoint(x: (3.52 - handle * 0.7) * sx, y: 10.2 * sy),
@@ -731,13 +735,9 @@ private struct FullPlayerHeartShape: Shape {
             control2: CGPoint(x: 9.7 * sx, y: 2.6 * sy)
         )
 
-        // Dip into center cleft: L12 6.61
         path.addLine(to: CGPoint(x: 12.0 * sx, y: 6.61 * sy))
-
-        // Out of center cleft to right lobe: l1.08-1.08 -> (13.08, 5.53)
         path.addLine(to: CGPoint(x: 13.08 * sx, y: 5.53 * sy))
 
-        // Right lobe arc from (13.08, 5.53) around (15.24, 9.21) to (20.48, 12.93)
         path.addCurve(
             to: CGPoint(x: 18.95 * sx, y: 4.0 * sy),
             control1: CGPoint(x: 14.3 * sx, y: 2.6 * sy),
@@ -749,10 +749,8 @@ private struct FullPlayerHeartShape: Shape {
             control2: CGPoint(x: (20.48 + handle * 0.7) * sx, y: 10.2 * sy)
         )
 
-        // Straight diagonal down to right side of bottom tip: l-7.77 7.78 -> (12.71, 20.71)
         path.addLine(to: CGPoint(x: 12.71 * sx, y: 20.71 * sy))
 
-        // Rounded bottom tip back to (12, 21): a1 1 0 0 1-1 .29
         path.addCurve(
             to: CGPoint(x: 12.0 * sx, y: 21.0 * sy),
             control1: CGPoint(x: 12.55 * sx, y: 20.92 * sy),
