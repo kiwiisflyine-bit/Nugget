@@ -29,7 +29,7 @@ final class HomeViewModel {
     }
 
     private static let fromSpotifyTitle = "From Spotify"
-    private static let fromSpotifyChip = HomePage.Chip(title: fromSpotifyTitle, params: "")
+    private static let fromSpotifyChip = HomePage.Chip(title: fromSpotifyTitle, params: nil)
 
     var displayChips: [HomePage.Chip] {
         var result: [HomePage.Chip] = [Self.fromSpotifyChip]
@@ -353,8 +353,7 @@ final class HomeViewModel {
 
         isSpotifyChipActive = false
         let generation = loadGeneration
-        let rawParams = chip.params
-        let requestParams: String? = rawParams.isEmpty ? nil : rawParams
+        let requestParams: String? = chip.params.flatMap { $0.isEmpty ? nil : $0 }
         cleanup.chipTask = Task {
             do {
                 let json = try await InnerTubeClient.nuggetShared.browse(
