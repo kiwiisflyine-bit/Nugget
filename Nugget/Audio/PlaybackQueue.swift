@@ -17,12 +17,13 @@ enum PlaybackQueue {
         _ songs: [SongItem],
         startIndex: Int = 0,
         contextTitle: String? = nil,
+        isAlbumQueue: Bool = false,
         log: AppLogger,
         context: String
     ) {
         guard !songs.isEmpty else { return }
         let index = min(max(startIndex, 0), songs.count - 1)
-        NowPlaying.shared.setQueue(songs, startIndex: index, contextTitle: contextTitle)
+        NowPlaying.shared.setQueue(songs, startIndex: index, contextTitle: contextTitle, isAlbumQueue: isAlbumQueue)
         NowPlaying.shared.playCurrentSong(logContext: context)
     }
 
@@ -30,11 +31,12 @@ enum PlaybackQueue {
     static func playShuffled(
         _ songs: [SongItem],
         contextTitle: String? = nil,
+        isAlbumQueue: Bool = false,
         log: AppLogger,
         context: String
     ) {
         guard !songs.isEmpty else { return }
-        play(songs.shuffled(), contextTitle: contextTitle, log: log, context: context)
+        play(songs.shuffled(), contextTitle: contextTitle, isAlbumQueue: isAlbumQueue, log: log, context: context)
     }
 
     /// Plays `song`, reusing `songs` as the queue when it contains it.
@@ -42,13 +44,14 @@ enum PlaybackQueue {
         _ song: SongItem,
         in songs: [SongItem],
         contextTitle: String? = nil,
+        isAlbumQueue: Bool = false,
         log: AppLogger,
         context: String
     ) {
         if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
-            play(songs, startIndex: index, contextTitle: contextTitle, log: log, context: context)
+            play(songs, startIndex: index, contextTitle: contextTitle, isAlbumQueue: isAlbumQueue, log: log, context: context)
         } else {
-            play([song], contextTitle: contextTitle, log: log, context: context)
+            play([song], contextTitle: contextTitle, isAlbumQueue: isAlbumQueue, log: log, context: context)
         }
     }
 
@@ -58,10 +61,10 @@ enum PlaybackQueue {
         let mixTitle = "\(song.title) mix"
         let isCurrentSong = NowPlaying.shared.videoId == song.videoId
         if !isCurrentSong {
-            NowPlaying.shared.setQueue([song], startIndex: 0, contextTitle: mixTitle)
+            NowPlaying.shared.setQueue([song], startIndex: 0, contextTitle: mixTitle, isAlbumQueue: false)
             NowPlaying.shared.playCurrentSong(logContext: "startRadio")
         } else {
-            NowPlaying.shared.updatePlaybackContextTitle(mixTitle)
+            NowPlaying.shared.updatePlaybackContextTitle(mixTitle, isAlbumQueue: false)
         }
         let anchorToken = NowPlaying.shared.currentLoadToken
         Task {
@@ -77,7 +80,7 @@ enum PlaybackQueue {
     /// Used by Home/Search/Explore tap-to-play.
     static func playSingleWithRadio(_ song: SongItem, log: AppLogger) {
         let mixTitle = "\(song.title) mix"
-        NowPlaying.shared.setQueue([song], startIndex: 0, contextTitle: mixTitle)
+        NowPlaying.shared.setQueue([song], startIndex: 0, contextTitle: mixTitle, isAlbumQueue: false)
         NowPlaying.shared.playCurrentSong(logContext: "playSingleWithRadio")
         let anchorToken = NowPlaying.shared.currentLoadToken
         Task { @MainActor in
@@ -112,6 +115,7 @@ enum PlaybackQueue {
         NowPlaying.shared.queueSongs = merged
         NowPlaying.shared.queueIndex = targetIndex
         NowPlaying.shared.playbackContextTitle = contextTitle
+        NowPlaying.shared.isAlbumQueue = false
         NowPlaying.shared.persistQueueState()
     }
 
