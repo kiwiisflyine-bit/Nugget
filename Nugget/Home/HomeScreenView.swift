@@ -84,13 +84,13 @@ struct HomeScreenView: View {
                     )
                 }
 
-                ForEach(viewModel.homeSections.indices, id: \.self) { index in
-                    let section = viewModel.homeSections[index]
+                ForEach(viewModel.homeSections, id: \.id) { section in
                     sectionView(for: section)
                 }
 
-                GeometryReader { _ in
+                if viewModel.canLoadMore {
                     Color.clear
+                        .frame(height: 1)
                         .onAppear {
                             let total = viewModel.homeSections.count
                             if total > 0 {
@@ -101,7 +101,6 @@ struct HomeScreenView: View {
                             }
                         }
                 }
-                .frame(height: 1)
             }
         }
         .scrollIndicators(.automatic)
