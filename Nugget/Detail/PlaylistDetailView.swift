@@ -372,6 +372,10 @@ struct PlaylistDetailView: View {
         playlistEntity?.isEditable == true && viewModel.autoRoute == nil
     }
 
+    private var queueContextTitle: String {
+        viewModel.playlist?.title ?? "Playlist"
+    }
+
     var body: some View {
         ScrollView {
             DetailStateContainer(
@@ -613,15 +617,31 @@ struct PlaylistDetailView: View {
     // MARK: - Actions
 
     private func playAll(_ playlist: PlaylistDetailInfo) {
-        PlaybackQueue.play(playlist.songs, log: Log.playlistDetail, context: "playAll")
+        PlaybackQueue.play(
+            playlist.songs,
+            contextTitle: playlist.title.isEmpty ? queueContextTitle : playlist.title,
+            log: Log.playlistDetail,
+            context: "playAll"
+        )
     }
 
     private func shufflePlay(_ playlist: PlaylistDetailInfo) {
-        PlaybackQueue.playShuffled(playlist.songs, log: Log.playlistDetail, context: "shufflePlay")
+        PlaybackQueue.playShuffled(
+            playlist.songs,
+            contextTitle: playlist.title.isEmpty ? queueContextTitle : playlist.title,
+            log: Log.playlistDetail,
+            context: "shufflePlay"
+        )
     }
 
     private func playSong(_ song: SongItem, in playlist: PlaylistDetailInfo) {
-        PlaybackQueue.play(song, in: playlist.songs, log: Log.playlistDetail, context: "playSong")
+        PlaybackQueue.play(
+            song,
+            in: playlist.songs,
+            contextTitle: playlist.title.isEmpty ? queueContextTitle : playlist.title,
+            log: Log.playlistDetail,
+            context: "playSong"
+        )
     }
 
     // MARK: - Helpers
