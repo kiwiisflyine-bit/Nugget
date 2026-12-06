@@ -24,13 +24,20 @@ final class HomeViewModel {
         didSet { mergeSections() }
     }
 
-    private static let fromSpotifyParams = "__spotify__"
-    private static let fromSpotifyChip = HomePage.Chip(title: "From Spotify", params: fromSpotifyParams)
+    var canLoadMore: Bool {
+        !isSpotifyChipActive && selectedChip == nil && homePage?.continuation != nil
+    }
+
+    private static let fromSpotifyTitle = "From Spotify"
+    private static let fromSpotifyChip = HomePage.Chip(title: fromSpotifyTitle, params: "")
 
     var displayChips: [HomePage.Chip] {
-        guard let chips = homePage?.chips, !chips.isEmpty else { return [] }
-        let filtered = chips.filter { !isFromSpotifyChip($0) }
-        return [Self.fromSpotifyChip] + filtered
+        var result: [HomePage.Chip] = [Self.fromSpotifyChip]
+        if let chips = homePage?.chips, !chips.isEmpty {
+            let filtered = chips.filter { !isFromSpotifyChip($0) }
+            result.append(contentsOf: filtered)
+        }
+        return result
     }
 
     private var isHomeDataLoaded = false
@@ -79,7 +86,14 @@ final class HomeViewModel {
     }
 
     private func isFromSpotifyChip(_ chip: HomePage.Chip) -> Bool {
-        chip.params == Self.fromSpotifyParams || chip.title.caseInsensitiveCompare("From Spotify") == .orderedSame
+        chip.title.caseInsensitiveCompare(Self.fromSpotifyTitle) == .orderedSame
+    }
+
+    private func isCommunitySection(_ section: HomeSection) -> Bool {
+        if case .fromTheCommunity = section {
+            return true
+        }
+        return section.displayTitle.localizedCaseInsensitiveContains("trending community")
     }
 
     private nonisolated func refreshLocalSections() {
@@ -180,8 +194,8 @@ final class HomeViewModel {
         guard generation == loadGeneration else { return }
         await personalization.drainEnrichments()
 
-        async let phase2Work: Void = loadPhase2Sections()
-        async let spotifyWork: Void = loadSpotifySupplementarySections()
+        async let phase2Work: Void = loadPhase2Sections(shouldMerge: false)
+        async let spotifyWork: Void = loadSpotifySupplementarySections(shouldMerge: false)
 
         await fetchHomePage(generation: generation)
         guard generation == loadGeneration else {
@@ -203,14 +217,14 @@ final class HomeViewModel {
         isLoading = false
     }
 
-    private func loadSpotifySupplementarySections() async {
+    private func loadSpotifySupplementarySections(shouldMerge: Bool = true) async {
         guard SpotifyAccountStore.shared.isLoggedIn else {
             cachedSpotifySections = []
-            mergeSections()
+            if shouldMerge { mergeSections() }
             return
         }
         cachedSpotifySections = await SpotifyHomeService.shared.buildSupplementarySections()
-        mergeSections()
+        if shouldMerge { mergeSections() }
     }
 
     private func ensureQuickPicksAvailable(generation: Int) async {
@@ -231,7 +245,6 @@ final class HomeViewModel {
                 }
                 homePage?.sections.append(contentsOf: newSections)
                 homePage?.continuation = next
-                mergeSections()
                 isLoadingMore = false
             } catch {
                 isLoadingMore = false
@@ -281,23 +294,21 @@ final class HomeViewModel {
         cachedLocalSections = local
     }
 
-    private func loadPhase2Sections() async {
+    private func loadPhase2Sections(shouldMerge: Bool = true) async {
         guard isLoggedIn else { return }
 
         async let ap: HomeSection = personalization.buildAccountPlaylists()
         async let dd: HomeSection = personalization.buildDailyDiscover()
-        async let ct: HomeSection = personalization.buildFromTheCommunity()
         async let sr: [HomeSection] = personalization.buildSimilarRecommendations()
 
-        let (apResult, ddResult, ctResult, srResults) = await (ap, dd, ct, sr)
+        let (apResult, ddResult, srResults) = await (ap, dd, sr)
         var phase2: [HomeSection] = []
-        if !apResult.items.isEmpty { phase2.append(apResult) }
-        if !ddResult.items.isEmpty { phase2.append(ddResult) }
-        if !ctResult.items.isEmpty { phase2.append(ctResult) }
-        phase2.append(contentsOf: srResults)
+        if !apResult.items.isEmpty, !isCommunitySection(apResult) { phase2.append(apResult) }
+        if !ddResult.items.isEmpty, !isCommunitySection(ddResult) { phase2.append(ddResult) }
+        phase2.append(contentsOf: srResults.filter { !isCommunitySection($0) })
         cachedPhase2Sections = phase2
 
-        mergeSections()
+        if shouldMerge { mergeSections() }
     }
 
     func clearSelectedChip() {
@@ -342,11 +353,13 @@ final class HomeViewModel {
 
         isSpotifyChipActive = false
         let generation = loadGeneration
+        let rawParams = chip.params
+        let requestParams: String? = rawParams.isEmpty ? nil : rawParams
         cleanup.chipTask = Task {
             do {
                 let json = try await InnerTubeClient.nuggetShared.browse(
                     browseId: "FEmusic_home",
-                    params: chip.params
+                    params: requestParams
                 )
                 guard !Task.isCancelled, generation == loadGeneration else { return }
                 if let page = HomePageParser.parseHomePage(from: json) {
@@ -367,7 +380,7 @@ final class HomeViewModel {
     }
 
     func loadMoreIfNeeded(currentIndex: Int, total: Int) {
-        guard !isSpotifyChipActive else { return }
+        guard canLoadMore else { return }
         guard total - currentIndex <= 3,
               let continuation = homePage?.continuation,
               !isLoadingMore else { return }
@@ -392,6 +405,7 @@ final class HomeViewModel {
     private func mergeSections() {
         if isSpotifyChipActive {
             homeSections = cachedSpotifySections.compactMap { section -> HomeSection? in
+                if isCommunitySection(section) { return nil }
                 let filtered = applyFilters(section)
                 return filtered.items.isEmpty ? nil : filtered
             }
@@ -401,6 +415,7 @@ final class HomeViewModel {
         let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
         if selectedChip != nil {
             homeSections = serverSections.compactMap { section -> HomeSection? in
+                if isCommunitySection(section) { return nil }
                 let filtered = applyFilters(section)
                 return filtered.items.isEmpty ? nil : filtered
             }
@@ -414,7 +429,7 @@ final class HomeViewModel {
 
         if SpotifyAccountStore.shared.isLoggedIn {
             var seenIds = Set(ordered.map(\.id))
-            for section in cachedSpotifySections {
+            for section in cachedSpotifySections where !isCommunitySection(section) {
                 let filtered = applyFilters(section)
                 if !filtered.items.isEmpty, seenIds.insert(filtered.id).inserted {
                     ordered.append(filtered)
@@ -446,7 +461,7 @@ final class HomeViewModel {
         var result: [HomeSection] = []
         var seenIds = Set<String>()
 
-        for section in server {
+        for section in server where !isCommunitySection(section) {
             let filtered = applyFilters(section)
             let isEmpty = filtered.items.isEmpty
             if case .quickPicks = filtered {
@@ -459,13 +474,15 @@ final class HomeViewModel {
             }
         }
 
-        let sortedSupplements = supplementary.compactMap { section -> HomeSection? in
-            let filtered = applyFilters(section)
-            if case .quickPicks = filtered {
-                return SettingsStore.shared.showQuickPicks ? filtered : nil
-            }
-            return filtered.items.isEmpty ? nil : filtered
-        }.sorted { sectionWeight($0) > sectionWeight($1) }
+        let sortedSupplements = supplementary
+            .filter { !isCommunitySection($0) }
+            .compactMap { section -> HomeSection? in
+                let filtered = applyFilters(section)
+                if case .quickPicks = filtered {
+                    return SettingsStore.shared.showQuickPicks ? filtered : nil
+                }
+                return filtered.items.isEmpty ? nil : filtered
+            }.sorted { sectionWeight($0) > sectionWeight($1) }
 
         for section in sortedSupplements where seenIds.insert(section.id).inserted {
             result.append(section)
