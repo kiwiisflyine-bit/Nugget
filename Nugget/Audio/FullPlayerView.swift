@@ -43,6 +43,9 @@ struct FullPlayerView: View {
     }
 
     private var topHeaderTitle: String {
+        if np.isAlbumQueue, let album = trimmedAlbumTitle {
+            return album
+        }
         if let contextTitle = np.playbackContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            !contextTitle.isEmpty {
             let lowerContext = contextTitle.lowercased()
@@ -195,20 +198,20 @@ struct FullPlayerView: View {
 
                         if showLyrics {
                             LyricsView(
-                                showLyrics: $showLyrics,
-                                pendingRoute: $pendingRoute,
+                                showLyrics: \$showLyrics,
+                                pendingRoute: \$pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else if np.isVideoMode && np.hasVideo {
                             musicVideoContent
                         } else if showQueue {
                             QueueView(
-                                showQueue: $showQueue,
-                                isShuffleOn: $np.isShuffleOn,
-                                isRepeatOn: $np.isRepeatOn,
-                                editingProgress: $editingProgress,
-                                isEditingSlider: $isEditingSlider,
-                                pendingRoute: $pendingRoute,
+                                showQueue: \$showQueue,
+                                isShuffleOn: \$np.isShuffleOn,
+                                isRepeatOn: \$np.isRepeatOn,
+                                editingProgress: \$editingProgress,
+                                isEditingSlider: \$isEditingSlider,
+                                pendingRoute: \$pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else {
@@ -242,9 +245,9 @@ struct FullPlayerView: View {
                             .padding(.bottom, isCompact ? 2 : 8)
 
                             SecondaryActionsRow(
-                                showLyrics: $showLyrics,
-                                showQueue: $showQueue,
-                                isRepeatOn: $np.isRepeatOn
+                                showLyrics: \$showLyrics,
+                                showQueue: \$showQueue,
+                                isRepeatOn: \$np.isRepeatOn
                             )
                             .foregroundStyle(secondaryForeground)
                             .tint(primaryForeground)
@@ -287,14 +290,14 @@ struct FullPlayerView: View {
         }
         .task { np.preloadNeighborArtwork() }
         .task(id: np.videoId) { preloadLyrics() }
-        .sheet(isPresented: $showSongMenu) {
+        .sheet(isPresented: \$showSongMenu) {
             if let song = np.currentSong {
                 PlayerMenuSheet(song: song, onCollapseRequest: { onCollapse() })
             }
         }
         .background(
             Color.clear
-                .detailRouteSheet(item: $pendingRoute)
+                .detailRouteSheet(item: \$pendingRoute)
         )
     }
 
@@ -461,11 +464,7 @@ struct FullPlayerView: View {
                 showsBadge: false,
                 placesBadgeOnTrailingEdge: false,
                 resetKey: "\(np.videoId ?? "")-\(np.queueIndex)",
-                onTitleTap: {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        isAudioBadgeHiddenByUser.toggle()
-                    }
-                }
+                onTitleTap: nil
             )
             .foregroundStyle(primaryForeground)
             .tint(primaryForeground)
@@ -517,12 +516,12 @@ struct FullPlayerView: View {
             musicVideoStage
 
             QueueView(
-                showQueue: $showQueue,
-                isShuffleOn: $np.isShuffleOn,
-                isRepeatOn: $np.isRepeatOn,
-                editingProgress: $editingProgress,
-                isEditingSlider: $isEditingSlider,
-                pendingRoute: $pendingRoute,
+                showQueue: \$showQueue,
+                isShuffleOn: \$np.isShuffleOn,
+                isRepeatOn: \$np.isRepeatOn,
+                editingProgress: \$editingProgress,
+                isEditingSlider: \$isEditingSlider,
+                pendingRoute: \$pendingRoute,
                 progressSlider: { progressSlider(horizontalPadding: 32) },
                 isVideoMode: true
             )
@@ -556,7 +555,7 @@ struct FullPlayerView: View {
                 album: np.albumTitle.isEmpty ? nil : np.albumTitle,
                 isPlaying: np.isPlaying,
                 enabled: settings.canvasEnabled,
-                onDominantColorsChange: { canvasDominantColors = $0 }
+                onDominantColorsChange: { canvasDominantColors = \$0 }
             )
         }
         .aspectRatio(artworkAspectRatio, contentMode: .fit)
@@ -605,7 +604,7 @@ struct FullPlayerView: View {
             ProgressBar(
                 progress: Binding(
                     get: { isEditingSlider ? editingProgress : np.progress },
-                    set: { editingProgress = $0 }
+                    set: { editingProgress = \$0 }
                 ),
                 accentColor: primaryForeground,
                 isPlaying: np.isPlaying,
@@ -699,41 +698,44 @@ private struct FullPlayerHeartShape: Shape {
         let h = rect.height
         var path = Path()
 
-        // Smooth top dip where the two upper lobes join without a sharp pinch
-        let topDip = CGPoint(x: w * 0.5, y: h * 0.25)
+        // Gentle center dip with rounded curvature
+        let topDip = CGPoint(x: w * 0.5, y: h * 0.27)
 
-        // Points where upper curves smoothly blend into straight V segments
-        let leftVStart = CGPoint(x: w * 0.08, y: h * 0.44)
-        let rightVStart = CGPoint(x: w * 0.92, y: h * 0.44)
+        // Wide rounded side anchor with no sharp V elbow
+        let leftFlank = CGPoint(x: w * 0.11, y: h * 0.46)
+        let rightFlank = CGPoint(x: w * 0.89, y: h * 0.46)
 
-        // Points flanking the smooth curved bottom tip
-        let bottomLeft = CGPoint(x: w * 0.44, y: h * 0.89)
-        let bottomRight = CGPoint(x: w * 0.56, y: h * 0.89)
-        let bottomTip = CGPoint(x: w * 0.50, y: h * 0.95)
+        // Rounded bottom apex
+        let bottomTip = CGPoint(x: w * 0.50, y: h * 0.94)
 
         path.move(to: topDip)
 
-        // Left upper lobe: smooth arc up and over into the left V line
+        // Left upper lobe curving smoothly into the left flank
         path.addCurve(
-            to: leftVStart,
-            control1: CGPoint(x: w * 0.40, y: h * 0.06),
-            control2: CGPoint(x: w * 0.06, y: h * 0.07)
+            to: leftFlank,
+            control1: CGPoint(x: w * 0.37, y: h * 0.05),
+            control2: CGPoint(x: w * 0.04, y: h * 0.12)
         )
 
-        // Straight V line down the left side
-        path.addLine(to: bottomLeft)
+        // Sweeping curved left lower arc into the rounded bottom tip
+        path.addCurve(
+            to: bottomTip,
+            control1: CGPoint(x: w * 0.16, y: h * 0.70),
+            control2: CGPoint(x: w * 0.36, y: h * 0.87)
+        )
 
-        // Curved bottom point (no sharp spike)
-        path.addQuadCurve(to: bottomRight, control: bottomTip)
+        // Sweeping curved right lower arc out of the rounded bottom tip
+        path.addCurve(
+            to: rightFlank,
+            control1: CGPoint(x: w * 0.64, y: h * 0.87),
+            control2: CGPoint(x: w * 0.84, y: h * 0.70)
+        )
 
-        // Straight V line up the right side
-        path.addLine(to: rightVStart)
-
-        // Right upper lobe: smooth arc up and over back into the center dip
+        // Right upper lobe curving smoothly back into the center dip
         path.addCurve(
             to: topDip,
-            control1: CGPoint(x: w * 0.94, y: h * 0.07),
-            control2: CGPoint(x: w * 0.60, y: h * 0.06)
+            control1: CGPoint(x: w * 0.96, y: h * 0.12),
+            control2: CGPoint(x: w * 0.63, y: h * 0.05)
         )
 
         path.closeSubpath()
