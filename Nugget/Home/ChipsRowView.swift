@@ -31,7 +31,7 @@ struct ChipsRowView: View {
                     .accessibilityLabel("Clear selected tag")
                 }
 
-                ForEach(chips, id: \.title) { chip in
+                ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
                     let isSelected = selectedChip?.title == chip.title
                     Button(action: { onChipTap(chip) }) {
                         Text(chip.title)
