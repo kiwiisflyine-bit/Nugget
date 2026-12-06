@@ -8,7 +8,7 @@
 import SwiftUI
 
 /// Title + artist marquee block shared by the FullPlayer, Queue and Lyrics
-/// header rows with audio quality badge support.
+/// header rows with optional inline or right-aligned audio quality badge support.
 struct PlayerTitleBlock: View {
     var title: String
     var artist: String
@@ -21,6 +21,7 @@ struct PlayerTitleBlock: View {
     var is256AAC: Bool = false
     var isDownloaded: Bool = false
     var showsBadge: Bool = true
+    var placesBadgeOnTrailingEdge: Bool = false
     var resetKey: String = ""
     var onTitleTap: (() -> Void)? = nil
 
@@ -37,11 +38,22 @@ struct PlayerTitleBlock: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            HStack(alignment: .center, spacing: 6) {
-                Group {
-                    if let onTitleTap {
-                        Button(action: onTitleTap) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: spacing) {
+                HStack(alignment: .center, spacing: 6) {
+                    Group {
+                        if let onTitleTap {
+                            Button(action: onTitleTap) {
+                                MarqueeText(
+                                    text: title,
+                                    font: titleFont,
+                                    frameHeight: titleHeight,
+                                    textColor: titleColor
+                                )
+                                .id("\(resetKey)|\(title)")
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             MarqueeText(
                                 text: title,
                                 font: titleFont,
@@ -50,33 +62,33 @@ struct PlayerTitleBlock: View {
                             )
                             .id("\(resetKey)|\(title)")
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        MarqueeText(
-                            text: title,
-                            font: titleFont,
-                            frameHeight: titleHeight,
-                            textColor: titleColor
+                    }
+
+                    if !placesBadgeOnTrailingEdge, shouldRenderBadge, let text = effectiveBadgeText {
+                        AudioQualityBadge(
+                            badge: text,
+                            is256AAC: is256AAC,
+                            isPlayerSurface: true,
+                            isDownloaded: isDownloaded
                         )
-                        .id("\(resetKey)|\(title)")
                     }
                 }
 
-                if shouldRenderBadge, let text = effectiveBadgeText {
-                    AudioQualityBadge(
-                        badge: text,
-                        is256AAC: is256AAC,
-                        isPlayerSurface: true,
-                        isDownloaded: isDownloaded
-                    )
+                if !artist.isEmpty {
+                    Text(artist)
+                        .font(.subheadline)
+                        .foregroundStyle(artistColor ?? titleColor.opacity(0.7))
+                        .lineLimit(1)
                 }
             }
 
-            if !artist.isEmpty {
-                Text(artist)
-                    .font(.subheadline)
-                    .foregroundStyle(artistColor ?? titleColor.opacity(0.7))
-                    .lineLimit(1)
+            if placesBadgeOnTrailingEdge, shouldRenderBadge, let text = effectiveBadgeText {
+                AudioQualityBadge(
+                    badge: text,
+                    is256AAC: is256AAC,
+                    isPlayerSurface: true,
+                    isDownloaded: isDownloaded
+                )
             }
         }
     }
@@ -176,18 +188,21 @@ struct PlayerLikeButton: View {
     }
 }
 
-/// ⋮ button for player surfaces. The options sheet stays owned by the caller.
+/// Options button for player surfaces. The options sheet stays owned by the caller.
 struct PlayerOptionsButton: View {
     var color: Color = .white
+    var systemImage: String = "ellipsis"
+    var fontSize: CGFloat = 18
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("⋮")
-                .font(.system(size: 20, weight: .black))
+            Image(systemName: systemImage)
+                .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(color)
                 .frame(width: 36, height: 36)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Song options")
     }
 }
