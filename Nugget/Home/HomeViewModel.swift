@@ -337,17 +337,7 @@ final class HomeViewModel {
     }
 
     private func rebuildDisplayedChips() {
-        let base = baseOrderedChips()
-        guard let active = selectedChip else {
-            displayedChips = base
-            return
-        }
-        var reordered = base
-        if let idx = reordered.firstIndex(where: { $0.title == active.title }) {
-            let picked = reordered.remove(at: idx)
-            reordered.insert(picked, at: 0)
-        }
-        displayedChips = reordered
+        displayedChips = baseOrderedChips()
     }
 
     private func resetChipSelection() {
