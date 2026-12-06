@@ -297,6 +297,11 @@ struct SpotifyAlbumDetailView: View {
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
 
+    private var albumContextTitle: String {
+        let title = album?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return title.isEmpty ? "Album" : title
+    }
+
     var body: some View {
         ScrollView {
             if isLoading && songs.isEmpty {
@@ -340,7 +345,8 @@ struct SpotifyAlbumDetailView: View {
                             onPlay: {
                                 PlaybackQueue.play(
                                     songs,
-                                    contextTitle: album?.title,
+                                    contextTitle: albumContextTitle,
+                                    isAlbumQueue: true,
                                     log: Log.spotify,
                                     context: "spotifyAlbumAll"
                                 )
@@ -348,7 +354,8 @@ struct SpotifyAlbumDetailView: View {
                             onShuffle: {
                                 PlaybackQueue.playShuffled(
                                     songs,
-                                    contextTitle: album?.title,
+                                    contextTitle: albumContextTitle,
+                                    isAlbumQueue: true,
                                     log: Log.spotify,
                                     context: "spotifyAlbumShuffle"
                                 )
@@ -365,7 +372,8 @@ struct SpotifyAlbumDetailView: View {
                                 PlaybackQueue.play(
                                     song,
                                     in: songs,
-                                    contextTitle: album?.title,
+                                    contextTitle: albumContextTitle,
+                                    isAlbumQueue: true,
                                     log: Log.spotify,
                                     context: "spotifyAlbum"
                                 )
