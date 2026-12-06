@@ -765,12 +765,13 @@ func cleanArtistDisplay(_ name: String) -> String {
         tempName = String(tempName.dropLast(suffix.count))
     }
 
-    let yearSuffixRegex = NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*$")
-    tempName = yearSuffixRegex.stringByReplacingMatches(
-        in: tempName,
-        range: NSRange(tempName.startIndex..., in: tempName),
-        withTemplate: ""
-    )
+    if let yearSuffixRegex = try? NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*$") {
+        tempName = yearSuffixRegex.stringByReplacingMatches(
+            in: tempName,
+            range: NSRange(tempName.startIndex..., in: tempName),
+            withTemplate: ""
+        )
+    }
 
     let separatorSet = CharacterSet(charactersIn: ",&•·|")
     let parts = tempName
