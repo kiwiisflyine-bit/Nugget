@@ -151,16 +151,13 @@ struct HomeScreenView: View {
     @ViewBuilder
     private func quickPicksSection(_ section: HomeSection) -> some View {
         let activePins = speedDialEntries
-        let pinnedSongs = activePins.map { $0.toSongItem() }
         let pinnedIds = Set(activePins.map(\.videoId))
         let visibleItems = section.items.filter { item in
             if case .song(let s) = item { return !pinnedIds.contains(s.videoId) }
             return true
         }
-        let quickSongs = visibleItems.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
-        let combinedQueue = pinnedSongs + quickSongs
 
-        if combinedQueue.isEmpty {
+        if activePins.isEmpty && visibleItems.isEmpty {
             EmptyView()
         } else {
             HorizontalSection(title: section.displayTitle, vSpacing: 8, contentVerticalPadding: 0) {
@@ -169,7 +166,7 @@ struct HomeScreenView: View {
                         let song = entry.toSongItem()
                         YouTubeListItemView(
                             item: .song(song),
-                            onTap: { handleSongTap(song, in: combinedQueue) },
+                            onTap: { handleSongTap(song) },
                             onNavigate: { pendingRoute = $0 }
                         )
                         .frame(width: 280)
@@ -196,7 +193,7 @@ struct HomeScreenView: View {
                         if case .song(let s) = item {
                             YouTubeListItemView(
                                 item: item,
-                                onTap: { handleSongTap(s, in: combinedQueue) },
+                                onTap: { handleSongTap(s) },
                                 onNavigate: { pendingRoute = $0 }
                             )
                             .frame(width: 280)
@@ -211,13 +208,12 @@ struct HomeScreenView: View {
     }
 
     private func songsSection(_ section: HomeSection) -> some View {
-        let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
-        return HorizontalSection(title: section.displayTitle, vSpacing: 8, contentVerticalPadding: 0) {
+        HorizontalSection(title: section.displayTitle, vSpacing: 8, contentVerticalPadding: 0) {
             LazyHGrid(rows: Array(repeating: GridItem(.fixed(60)), count: 4), spacing: 12) {
                 ForEach(section.items.indices, id: \.self) { i in
                     let item = section.items[i]
                     if case .song(let s) = item {
-                        YouTubeListItemView(item: item, onTap: { handleSongTap(s, in: queue) }, onNavigate: { pendingRoute = $0 })
+                        YouTubeListItemView(item: item, onTap: { handleSongTap(s) }, onNavigate: { pendingRoute = $0 })
                             .frame(width: 280)
                     } else {
                         YouTubeListItemView(item: item, onTap: { handleItemTap(item) }, onNavigate: { pendingRoute = $0 })
@@ -229,13 +225,12 @@ struct HomeScreenView: View {
     }
 
     private func mixedSection(_ section: HomeSection) -> some View {
-        let queue = section.items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
-        return HorizontalSection(title: section.displayTitle, vSpacing: 8, contentVerticalPadding: 0) {
+        HorizontalSection(title: section.displayTitle, vSpacing: 8, contentVerticalPadding: 0) {
             HStack(spacing: 12) {
                 ForEach(section.items.indices, id: \.self) { i in
                     let item = section.items[i]
-                    if case .song(let s) = item, !queue.isEmpty {
-                        YouTubeGridItemView(item: item, onTap: { handleSongTap(s, in: queue) })
+                    if case .song(let s) = item {
+                        YouTubeGridItemView(item: item, onTap: { handleSongTap(s) })
                     } else {
                         YouTubeGridItemView(item: item, onTap: { handleItemTap(item) })
                     }
@@ -250,9 +245,9 @@ struct HomeScreenView: View {
         speedDialEntries = (try? await DatabaseService.shared.fetchSpeedDial()) ?? []
     }
 
-    private func handleSongTap(_ song: SongItem, in queue: [SongItem]) {
-        Log.homeScreenView.debug("Tapped song in queue: \(song.title) queueCount=\(queue.count)")
-        PlaybackQueue.play(song, in: queue, log: Log.homeScreenView, context: "Tapped song")
+    private func handleSongTap(_ song: SongItem) {
+        Log.homeScreenView.debug("Tapped song for radio mix: \(song.title)")
+        PlaybackQueue.playSingleWithRadio(song, log: Log.homeScreenView)
     }
 
     private func handleItemTap(_ item: YTItem) {
