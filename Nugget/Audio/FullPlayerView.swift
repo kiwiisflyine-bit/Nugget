@@ -178,8 +178,8 @@ struct FullPlayerView: View {
                 let horizontalPadding: CGFloat = geometry.size.width < 375 ? 24 : 32
                 let isCompact = geometry.size.height < 700
                 let maxCardHeight = min(
-                    geometry.size.height * (isCompact ? 0.34 : 0.40),
-                    360
+                    geometry.size.height * (isCompact ? 0.35 : 0.41),
+                    368
                 )
 
                 ZStack(alignment: .center) {
@@ -190,8 +190,8 @@ struct FullPlayerView: View {
 
                     VStack(spacing: 0) {
                         topBar(horizontalPadding: horizontalPadding)
-                            .padding(.top, 52)
-                            .padding(.bottom, 6)
+                            .padding(.top, 56)
+                            .padding(.bottom, 4)
 
                         if showLyrics {
                             LyricsView(
@@ -212,15 +212,19 @@ struct FullPlayerView: View {
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else {
+                            Spacer(minLength: isCompact ? 1 : 4)
+
                             artworkCard(maxHeight: maxCardHeight, horizontalPadding: horizontalPadding)
-                                .padding(.bottom, isCompact ? 8 : 12)
+
+                            Spacer(minLength: isCompact ? 8 : 14)
 
                             titleAndActionsRow
                                 .padding(.horizontal, horizontalPadding)
-                                .padding(.bottom, isCompact ? 6 : 8)
+                                .padding(.bottom, isCompact ? 8 : 12)
 
                             progressSlider(horizontalPadding: horizontalPadding)
-                                .padding(.bottom, isCompact ? 4 : 6)
+                                .padding(.top, 2)
+                                .padding(.bottom, isCompact ? 6 : 10)
 
                             PlaybackControlsRow(
                                 isPlaying: np.isPlaying,
@@ -235,7 +239,7 @@ struct FullPlayerView: View {
                             .environment(\.colorScheme, activeColorScheme)
                             .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
                             .scaleEffect(isCompact ? 0.94 : 1)
-                            .padding(.bottom, isCompact ? 2 : 6)
+                            .padding(.bottom, isCompact ? 2 : 8)
 
                             SecondaryActionsRow(
                                 showLyrics: $showLyrics,
@@ -248,7 +252,7 @@ struct FullPlayerView: View {
                             .padding(.horizontal, horizontalPadding - 10)
                             .scaleEffect(isCompact ? 0.94 : 1)
 
-                            Spacer(minLength: isCompact ? 8 : 16)
+                            Spacer(minLength: isCompact ? 4 : 8)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
