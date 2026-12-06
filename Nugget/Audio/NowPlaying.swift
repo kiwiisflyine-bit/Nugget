@@ -55,7 +55,7 @@ final class NowPlaying {
     /// the mini player, full player actions, and download button never diverge
     /// from what is actually playing.
     var currentSong: SongItem? {
-        if let videoId, let match = queueSongs.first(where: { \$0.videoId == videoId }) {
+        if let videoId, let match = queueSongs.first(where: { $0.videoId == videoId }) {
             return match
         }
         guard queueSongs.indices.contains(queueIndex) else { return nil }
@@ -167,7 +167,7 @@ final class NowPlaying {
             queueIndex = 0
             return
         }
-        if let videoId, let idx = queueSongs.firstIndex(where: { \$0.videoId == videoId }) {
+        if let videoId, let idx = queueSongs.firstIndex(where: { $0.videoId == videoId }) {
             queueIndex = idx
         } else {
             queueIndex = min(max(queueIndex, 0), queueSongs.count - 1)
@@ -205,7 +205,7 @@ final class NowPlaying {
         if let orig = originalQueue {
             let currentVideoId = currentSong?.videoId ?? queueSongs[queueIndex].videoId
             queueSongs = orig
-            let restored = orig.firstIndex(where: { \$0.videoId == currentVideoId }) ?? queueIndex
+            let restored = orig.firstIndex(where: { $0.videoId == currentVideoId }) ?? queueIndex
             queueIndex = min(restored, max(orig.count - 1, 0))
         }
         originalQueue = nil
@@ -319,7 +319,7 @@ final class NowPlaying {
         self.isVideoReady = false
         self.audioBadge = audioBadge
         self.is256AAC = is256AAC
-        if let idx = queueSongs.firstIndex(where: { \$0.videoId == videoId }) {
+        if let idx = queueSongs.firstIndex(where: { $0.videoId == videoId }) {
             self.queueIndex = idx
         }
         startTimer()
@@ -395,12 +395,12 @@ final class NowPlaying {
     func preloadNeighborArtwork() {
         var urls = upcomingSongs(prefixLimit: 3)
             .compactMap(\.thumbnailUrl)
-            .compactMap { URL(string: ArtworkURLs.highRes(\$0) ?? \$0) }
+            .compactMap { URL(string: ArtworkURLs.highRes($0) ?? $0) }
         let neighborIds = queueSongs.indices.compactMap { index -> String? in
             guard index == queueIndex - 1 || (index > queueIndex && index <= queueIndex + 3) else { return nil }
             return queueSongs[index].videoId
         }
-        urls.append(contentsOf: neighborIds.compactMap { URL(string: Self.artworkURL(for: \$0)) })
+        urls.append(contentsOf: neighborIds.compactMap { URL(string: Self.artworkURL(for: $0)) })
         guard !urls.isEmpty else { return }
         Task { await ImagePreloader.shared.append(urls) }
     }
@@ -481,7 +481,7 @@ final class NowPlaying {
 
         let now = Date()
         let activeWindow = (recentFailures[videoId] ?? []).filter {
-            now.timeIntervalSince(\$0) < Self.recoveryWindowSeconds
+            now.timeIntervalSince($0) < Self.recoveryWindowSeconds
         }
         let maxAttempts = progressed ? Self.maxRecoveryAttempts : 1
         if activeWindow.count >= maxAttempts {
@@ -532,7 +532,7 @@ final class NowPlaying {
         lastLoadedVideoId = videoId
         var thumb = thumbnailUrl
         if thumb == nil {
-            thumb = queueSongs.first { \$0.videoId == videoId }?.thumbnailUrl
+            thumb = queueSongs.first { $0.videoId == videoId }?.thumbnailUrl
         }
 
         Task {
@@ -753,8 +753,8 @@ final class NowPlaying {
 
 func artistDisplayString(from artists: [YTArtist]) -> String {
     artists
-        .map { cleanArtistDisplay(\$0.name) }
-        .filter { !\$0.isEmpty }
+        .map { cleanArtistDisplay($0.name) }
+        .filter { !$0.isEmpty }
         .joined(separator: ", ")
 }
 
@@ -765,21 +765,20 @@ func cleanArtistDisplay(_ name: String) -> String {
         tempName = String(tempName.dropLast(suffix.count))
     }
 
-    if let r = try? NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*\$") {
-        tempName = r.stringByReplacingMatches(
-            in: tempName,
-            range: NSRange(tempName.startIndex..., in: tempName),
-            withTemplate: ""
-        )
-    }
+    let yearSuffixRegex = NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*$")
+    tempName = yearSuffixRegex.stringByReplacingMatches(
+        in: tempName,
+        range: NSRange(tempName.startIndex..., in: tempName),
+        withTemplate: ""
+    )
 
     let separatorSet = CharacterSet(charactersIn: ",&•·|")
     let parts = tempName
         .components(separatedBy: separatorSet)
-        .map { \$0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .filter { !\$0.isEmpty }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
 
-    let cleanParts = parts.filter { !_isJunkArtistSegment(\$0) }
+    let cleanParts = parts.filter { !_isJunkArtistSegment($0) }
     if cleanParts.isEmpty {
         return ""
     }
@@ -798,9 +797,9 @@ private func _isJunkArtistSegment(_ segment: String) -> Bool {
     if junkLabels.contains(lower) { return true }
 
     let patterns = [
-        "^[\\d,\\.]+[KMBT]?\\s*(views|downloads|listeners|subscribers|plays|watchers|likes?)?\$",
-        "^\\d{4}\$",
-        "^[\\d,\\.\\s]+[KMBT]?\$"
+        "^[\\d,\\.]+[KMBT]?\\s*(views|downloads|listeners|subscribers|plays|watchers|likes?)?$",
+        "^\\d{4}$",
+        "^[\\d,\\.\\s]+[KMBT]?$"
     ]
     for pattern in patterns where lower.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
         return true
