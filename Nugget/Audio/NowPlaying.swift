@@ -40,6 +40,7 @@ final class NowPlaying {
     var queueSongs: [SongItem] = []
     var queueIndex = 0
     var playbackContextTitle: String?
+    var isAlbumQueue = false
 
     var isShuffleOn = false
     var isRepeatOn = false
@@ -96,6 +97,7 @@ final class NowPlaying {
     private static let shuffleKey = "nowPlaying.shuffle"
     private static let repeatKey = "nowPlaying.repeat"
     private static let contextTitleKey = "nowPlaying.contextTitle"
+    private static let isAlbumQueueKey = "nowPlaying.isAlbumQueue"
 
     private init() {
         restoreQueueIfNeeded()
@@ -126,6 +128,7 @@ final class NowPlaying {
         isShuffleOn = UserDefaults.standard.bool(forKey: Self.shuffleKey)
         isRepeatOn = UserDefaults.standard.bool(forKey: Self.repeatKey)
         playbackContextTitle = UserDefaults.standard.string(forKey: Self.contextTitleKey)
+        isAlbumQueue = UserDefaults.standard.bool(forKey: Self.isAlbumQueueKey)
         queueIndex = max(0, queueIndex)
     }
 
@@ -137,6 +140,7 @@ final class NowPlaying {
             UserDefaults.standard.removeObject(forKey: Self.shuffleKey)
             UserDefaults.standard.removeObject(forKey: Self.repeatKey)
             UserDefaults.standard.removeObject(forKey: Self.contextTitleKey)
+            UserDefaults.standard.removeObject(forKey: Self.isAlbumQueueKey)
             return
         }
         if let data = try? JSONEncoder().encode(queueSongs) {
@@ -146,19 +150,27 @@ final class NowPlaying {
         UserDefaults.standard.set(isShuffleOn, forKey: Self.shuffleKey)
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
         UserDefaults.standard.set(playbackContextTitle, forKey: Self.contextTitleKey)
+        UserDefaults.standard.set(isAlbumQueue, forKey: Self.isAlbumQueueKey)
     }
 
-    func setQueue(_ songs: [SongItem], startIndex: Int, contextTitle: String? = nil) {
+    func setQueue(
+        _ songs: [SongItem],
+        startIndex: Int,
+        contextTitle: String? = nil,
+        isAlbumQueue: Bool = false
+    ) {
         queueSongs = songs
         queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
         playbackContextTitle = contextTitle
+        self.isAlbumQueue = isAlbumQueue
         originalQueue = nil
         isShuffleOn = false
         persistQueueState()
     }
 
-    func updatePlaybackContextTitle(_ title: String?) {
+    func updatePlaybackContextTitle(_ title: String?, isAlbumQueue: Bool = false) {
         playbackContextTitle = title
+        self.isAlbumQueue = isAlbumQueue
         persistQueueState()
     }
 
@@ -310,7 +322,10 @@ final class NowPlaying {
         self.title = title
         self.artists = artists
         self.artist = cleanArtistDisplay(artist ?? "")
-        self.albumTitle = album ?? ""
+        let resolvedAlbum = (album?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? (album ?? "")
+            : (isAlbumQueue ? (playbackContextTitle ?? "") : "")
+        self.albumTitle = resolvedAlbum
         self.currentTime = 0
         self.duration = max(0, duration)
         self.videoId = videoId
@@ -453,7 +468,7 @@ final class NowPlaying {
                     return
                 }
                 let mixTitle = "\(self.title.isEmpty ? (songs[0].title) : self.title) mix"
-                self.setQueue(songs, startIndex: 0, contextTitle: mixTitle)
+                self.setQueue(songs, startIndex: 0, contextTitle: mixTitle, isAlbumQueue: false)
                 let first = songs[0]
                 update(with: first)
                 try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId, loadToken: self.currentLoadToken)
