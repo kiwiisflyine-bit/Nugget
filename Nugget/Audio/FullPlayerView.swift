@@ -178,8 +178,8 @@ struct FullPlayerView: View {
                 let horizontalPadding: CGFloat = geometry.size.width < 375 ? 24 : 32
                 let isCompact = geometry.size.height < 700
                 let maxCardHeight = min(
-                    geometry.size.height * (isCompact ? 0.35 : 0.41),
-                    368
+                    geometry.size.height * (isCompact ? 0.34 : 0.40),
+                    360
                 )
 
                 ZStack(alignment: .center) {
@@ -190,8 +190,8 @@ struct FullPlayerView: View {
 
                     VStack(spacing: 0) {
                         topBar(horizontalPadding: horizontalPadding)
-                            .padding(.top, 56)
-                            .padding(.bottom, 4)
+                            .padding(.top, 54)
+                            .padding(.bottom, 2)
 
                         if showLyrics {
                             LyricsView(
@@ -212,19 +212,21 @@ struct FullPlayerView: View {
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
                         } else {
-                            Spacer(minLength: isCompact ? 2 : 6)
+                            // Tight gap between top mix row and thumbnail
+                            Spacer(minLength: isCompact ? 0 : 2)
 
                             artworkCard(maxHeight: maxCardHeight, horizontalPadding: horizontalPadding)
 
-                            Spacer(minLength: isCompact ? 8 : 14)
+                            // Extra gap to lower title, artist, seekbar, and timestamps
+                            Spacer(minLength: isCompact ? 20 : 32)
 
                             titleAndActionsRow
                                 .padding(.horizontal, horizontalPadding)
-                                .padding(.bottom, isCompact ? 8 : 12)
+                                .padding(.bottom, isCompact ? 10 : 14)
 
                             progressSlider(horizontalPadding: horizontalPadding)
                                 .padding(.top, 2)
-                                .padding(.bottom, isCompact ? 6 : 10)
+                                .padding(.bottom, isCompact ? 14 : 20)
 
                             PlaybackControlsRow(
                                 isPlaying: np.isPlaying,
@@ -239,7 +241,7 @@ struct FullPlayerView: View {
                             .environment(\.colorScheme, activeColorScheme)
                             .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
                             .scaleEffect(isCompact ? 0.94 : 1)
-                            .padding(.bottom, isCompact ? 2 : 8)
+                            .padding(.bottom, isCompact ? 0 : 4)
 
                             SecondaryActionsRow(
                                 showLyrics: $showLyrics,
@@ -250,9 +252,12 @@ struct FullPlayerView: View {
                             .tint(primaryForeground)
                             .environment(\.colorScheme, activeColorScheme)
                             .padding(.horizontal, horizontalPadding - 10)
+                            .padding(.top, -4)
                             .scaleEffect(isCompact ? 0.94 : 1)
 
-                            Spacer(minLength: isCompact ? 4 : 8)
+                            // Minimal bottom cushion so bottom elements sit slightly higher
+                            Spacer(minLength: 0)
+                                .frame(maxHeight: isCompact ? 4 : 10)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
@@ -689,46 +694,55 @@ private struct FullPlayerPlatformHeartIcon: View {
                     style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
                 )
         }
-        .frame(width: 30, height: 27)
+        .frame(width: 30, height: 28)
     }
 }
 
+/// Crisp geometric heart:
+/// - Left and right outer walls are straight V lines angling down to a curved bottom tip.
+/// - Top has two circular lobes (like a rotated "3") meeting cleanly at a center cleft.
 private struct FullPlayerHeartShape: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height
         var path = Path()
 
-        path.move(to: CGPoint(x: w * 0.5, y: h * 0.90))
-        path.addCurve(
-            to: CGPoint(x: w * 0.05, y: h * 0.36),
-            control1: CGPoint(x: w * 0.22, y: h * 0.72),
-            control2: CGPoint(x: w * 0.05, y: h * 0.55)
+        let bottomTip = CGPoint(x: w * 0.50, y: h * 0.90)
+        let leftBase = CGPoint(x: w * 0.44, y: h * 0.83)
+        let rightBase = CGPoint(x: w * 0.56, y: h * 0.83)
+
+        let leftTopOuter = CGPoint(x: w * 0.06, y: h * 0.34)
+        let cleft = CGPoint(x: w * 0.50, y: h * 0.28)
+        let rightTopOuter = CGPoint(x: w * 0.94, y: h * 0.34)
+
+        // Start just left of the curved bottom vertex, go up straight V side to left lobe
+        path.move(to: leftBase)
+        path.addLine(to: leftTopOuter)
+
+        // Left circular lobe (rotated "3" upper arc) down to center cleft
+        path.addArc(
+            center: CGPoint(x: w * 0.28, y: h * 0.34),
+            radius: w * 0.22,
+            startAngle: .degrees(180),
+            endAngle: .degrees(-35),
+            clockwise: false
         )
-        path.addCurve(
-            to: CGPoint(x: w * 0.275, y: h * 0.10),
-            control1: CGPoint(x: w * 0.05, y: h * 0.19),
-            control2: CGPoint(x: w * 0.16, y: h * 0.10)
+        path.addLine(to: cleft)
+
+        // Right circular lobe (rotated "3" lower/right arc) from cleft down to right outer edge
+        path.addArc(
+            center: CGPoint(x: w * 0.72, y: h * 0.34),
+            radius: w * 0.22,
+            startAngle: .degrees(-145),
+            endAngle: .degrees(0),
+            clockwise: false
         )
-        path.addCurve(
-            to: CGPoint(x: w * 0.5, y: h * 0.25),
-            control1: CGPoint(x: w * 0.38, y: h * 0.10),
-            control2: CGPoint(x: w * 0.46, y: h * 0.16)
-        )
-        path.addCurve(
-            to: CGPoint(x: w * 0.725, y: h * 0.10),
-            control1: CGPoint(x: w * 0.54, y: h * 0.16),
-            control2: CGPoint(x: w * 0.62, y: h * 0.10)
-        )
-        path.addCurve(
-            to: CGPoint(x: w * 0.95, y: h * 0.36),
-            control1: CGPoint(x: w * 0.84, y: h * 0.10),
-            control2: CGPoint(x: w * 0.95, y: h * 0.19)
-        )
-        path.addCurve(
-            to: CGPoint(x: w * 0.5, y: h * 0.90),
-            control1: CGPoint(x: w * 0.95, y: h * 0.55),
-            control2: CGPoint(x: w * 0.78, y: h * 0.72)
+
+        // Straight V side down to right side of bottom curve, then smooth curved bottom point
+        path.addLine(to: rightBase)
+        path.addQuadCurve(
+            to: leftBase,
+            control: bottomTip
         )
         path.closeSubpath()
         return path
