@@ -108,7 +108,21 @@ actor PersonalizationService {
     // MARK: - Phase 2: API-based sections (load in background)
 
     func buildAccountPlaylists() async -> HomeSection {
-        return .accountPlaylists(items: [])
+        guard await isLoggedIn() else { return .accountPlaylists(items: []) }
+        do {
+            let json = try await innerTube.browse(browseId: "FEmusic_liked_playlists")
+            let playlists = LibraryBrowseParser.parsePlaylists(from: json)
+            let items = playlists.map {
+                YTItem.playlist(PlaylistItem(
+                    id: $0.browseId, title: $0.title,
+                    author: nil, thumbnailUrl: $0.thumbnailUrl,
+                    songCount: $0.songCount
+                ))
+            }
+            return .accountPlaylists(items: items)
+        } catch {
+            return .accountPlaylists(items: [])
+        }
     }
 
     func buildDailyDiscover() async -> HomeSection {
@@ -159,7 +173,32 @@ actor PersonalizationService {
     }
 
     func buildFromTheCommunity() async -> HomeSection {
-        return .fromTheCommunity(items: [])
+        guard await isLoggedIn() else { return .fromTheCommunity(items: []) }
+        guard let topArtists = try? await db.fetchArtists(limit: 3), !topArtists.isEmpty else {
+            return .fromTheCommunity(items: [])
+        }
+
+        var seenIds = Set<String>()
+        var communityPlaylists: [YTItem] = []
+
+        for artist in topArtists {
+            guard communityPlaylists.count < 5 else { break }
+            guard let json = try? await innerTube.browse(browseId: artist.id) else { continue }
+            let playlists = LibraryBrowseParser.extractCommunityPlaylists(from: json)
+            for playlist in playlists {
+                let pid = LibraryBrowseParser.normalizePlaylistId(playlist.browseId)
+                guard !seenIds.contains(pid) else { continue }
+                seenIds.insert(pid)
+                communityPlaylists.append(.playlist(PlaylistItem(
+                    id: pid, title: playlist.title,
+                    author: nil, thumbnailUrl: playlist.thumbnailUrl,
+                    songCount: playlist.songCount
+                )))
+                if communityPlaylists.count >= 5 { break }
+            }
+        }
+
+        return .fromTheCommunity(items: communityPlaylists)
     }
 
     // MARK: - Helpers
