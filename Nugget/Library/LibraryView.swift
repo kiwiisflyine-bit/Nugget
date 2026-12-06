@@ -27,8 +27,6 @@ struct LibraryView: View {
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var downloadManager = DownloadManager.shared
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
     private let accountState = AccountSheetState.shared
 
     private var isSpotifyConnected: Bool {
@@ -41,11 +39,6 @@ struct LibraryView: View {
 
     private var showSpotifyPlaylistsSection: Bool {
         isSpotifyConnected && settings.syncPlaylists && !spotifyPlaylists.isEmpty
-    }
-
-    private var gridColumns: [GridItem] {
-        let count = horizontalSizeClass == .regular ? 3 : 2
-        return Array(repeating: GridItem(.flexible(), spacing: 16), count: count)
     }
 
     private var autoPlaylists: [AutoPlaylistInfo] {
@@ -381,7 +374,7 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
             sectionTitle(title, count: count)
 
-            LazyVGrid(columns: gridColumns, spacing: 16) {
+            LazyVStack(spacing: 12) {
                 content()
             }
             .padding(.horizontal, DesignTokens.screenHPadding)
@@ -408,28 +401,34 @@ struct LibraryView: View {
     }
 
     private func autoPlaylistCell(info: AutoPlaylistInfo) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 10)
                     .fill(autoPlaylistGradient())
-                    .aspectRatio(1, contentMode: .fill)
                 Image(systemName: info.icon)
-                    .font(.largeTitle)
+                    .font(.title3)
                     .foregroundColor(.white)
                     .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
 
-            Text(LocalizedStringKey(info.title))
-                .lineLimit(1)
-                .font(.callout)
-            if let subtitle = info.subtitle {
-                Text(LocalizedStringKey(subtitle))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(LocalizedStringKey(info.title))
+                    .lineLimit(1)
+                    .font(.body)
+                if let subtitle = info.subtitle {
+                    Text(LocalizedStringKey(subtitle))
+                        .lineLimit(1)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
+
+            Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
     }
 
     private func autoPlaylistGradient() -> LinearGradient {
@@ -442,26 +441,41 @@ struct LibraryView: View {
     }
 
     private func itemCell(url: String?, title: String, subtitle: String?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 12) {
             AsyncImageView(url: url)
-                .frame(maxWidth: .infinity)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            Text(title).lineLimit(1).font(.callout)
-            if let subtitle {
-                Text(subtitle).font(.caption).foregroundColor(.secondary)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .lineLimit(1)
+                    .font(.body)
+                if let subtitle {
+                    Text(subtitle)
+                        .lineLimit(1)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
+
+            Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
     }
 
     private func artistCell(url: String?, name: String) -> some View {
-        VStack(spacing: 8) {
+        HStack(spacing: 12) {
             AsyncImageView(url: url)
-                .frame(width: 120, height: 120)
+                .frame(width: 56, height: 56)
                 .clipShape(Circle())
-            Text(name).lineLimit(1).font(.callout)
+
+            Text(name)
+                .lineLimit(1)
+                .font(.body)
+
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Loading Skeleton
@@ -476,13 +490,16 @@ struct LibraryView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 4)
 
-                    LazyVGrid(columns: gridColumns, spacing: 16) {
+                    VStack(spacing: 12) {
                         ForEach(0..<6, id: \.self) { _ in
-                            VStack(alignment: .leading, spacing: 6) {
-                                ShimmerFill(radius: 12)
-                                    .aspectRatio(1, contentMode: .fit)
-                                ShimmerBlock(width: 110, height: 15, radius: 4)
-                                ShimmerBlock(width: 70, height: 12, radius: 4)
+                            HStack(spacing: 12) {
+                                ShimmerFill(radius: 10)
+                                    .frame(width: 56, height: 56)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ShimmerBlock(width: 150, height: 15, radius: 4)
+                                    ShimmerBlock(width: 85, height: 12, radius: 4)
+                                }
+                                Spacer(minLength: 0)
                             }
                         }
                     }
