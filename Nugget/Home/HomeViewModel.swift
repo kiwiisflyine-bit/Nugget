@@ -24,10 +24,20 @@ final class HomeViewModel {
         didSet { mergeSections() }
     }
 
+    private static let fromSpotifyParams = "__spotify__"
+    private static let fromSpotifyChip = HomePage.Chip(title: "From Spotify", params: fromSpotifyParams)
+
+    var displayChips: [HomePage.Chip] {
+        guard let chips = homePage?.chips, !chips.isEmpty else { return [] }
+        let filtered = chips.filter { !isFromSpotifyChip($0) }
+        return [Self.fromSpotifyChip] + filtered
+    }
+
     private var isHomeDataLoaded = false
     private var isLoadingMore = false
     private var loadGeneration = 0
     private var previousHomePage: HomePage?
+    private var isSpotifyChipActive = false
     private let cookieStore = CookieStore()
     private let personalization = PersonalizationService.shared
 
@@ -66,6 +76,10 @@ final class HomeViewModel {
         ) { [weak self] _ in
             self?.refreshSpotifySections()
         }
+    }
+
+    private func isFromSpotifyChip(_ chip: HomePage.Chip) -> Bool {
+        chip.params == Self.fromSpotifyParams || chip.title.caseInsensitiveCompare("From Spotify") == .orderedSame
     }
 
     private nonisolated func refreshLocalSections() {
@@ -286,6 +300,10 @@ final class HomeViewModel {
         mergeSections()
     }
 
+    func clearSelectedChip() {
+        toggleChip(nil)
+    }
+
     func toggleChip(_ chip: HomePage.Chip?) {
         cleanup.chipTask?.cancel()
         let isAllReset = chip?.title.lowercased() == "all" && (chip?.params ?? "").isEmpty
@@ -295,6 +313,7 @@ final class HomeViewModel {
             }
             previousHomePage = nil
             selectedChip = nil
+            isSpotifyChipActive = false
             mergeSections()
             return
         }
@@ -306,13 +325,28 @@ final class HomeViewModel {
             previousHomePage = homePage
         }
 
+        guard let chip else { return }
         selectedChip = chip
+
+        if isFromSpotifyChip(chip) {
+            isSpotifyChipActive = true
+            mergeSections()
+            cleanup.chipTask = Task {
+                let freshSpotify = await SpotifyHomeService.shared.buildSupplementarySections()
+                guard !Task.isCancelled else { return }
+                self.cachedSpotifySections = freshSpotify
+                self.mergeSections()
+            }
+            return
+        }
+
+        isSpotifyChipActive = false
         let generation = loadGeneration
         cleanup.chipTask = Task {
             do {
                 let json = try await InnerTubeClient.nuggetShared.browse(
                     browseId: "FEmusic_home",
-                    params: chip?.params
+                    params: chip.params
                 )
                 guard !Task.isCancelled, generation == loadGeneration else { return }
                 if let page = HomePageParser.parseHomePage(from: json) {
@@ -326,12 +360,14 @@ final class HomeViewModel {
                 homePage = previousHomePage
                 previousHomePage = nil
                 selectedChip = nil
+                isSpotifyChipActive = false
                 mergeSections()
             }
         }
     }
 
     func loadMoreIfNeeded(currentIndex: Int, total: Int) {
+        guard !isSpotifyChipActive else { return }
         guard total - currentIndex <= 3,
               let continuation = homePage?.continuation,
               !isLoadingMore else { return }
@@ -354,6 +390,14 @@ final class HomeViewModel {
     // MARK: - Section Management
 
     private func mergeSections() {
+        if isSpotifyChipActive {
+            homeSections = cachedSpotifySections.compactMap { section -> HomeSection? in
+                let filtered = applyFilters(section)
+                return filtered.items.isEmpty ? nil : filtered
+            }
+            return
+        }
+
         let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
         if selectedChip != nil {
             homeSections = serverSections.compactMap { section -> HomeSection? in
