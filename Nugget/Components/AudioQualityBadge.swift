@@ -76,7 +76,7 @@ public enum AudioQualityBadgeHelper {
     }
 }
 
-/// Sharp-cornered badge displaying either a compact download symbol for downloaded tracks
+/// Rounded badge displaying either a compact download symbol for downloaded tracks
 /// or the audio codec/bitrate label.
 /// Uses the theme accent color for premium/256kbps AAC quality and non-accented fill for standard/lower quality.
 struct AudioQualityBadge: View {
@@ -112,28 +112,29 @@ struct AudioQualityBadge: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         if isDownloaded {
             Image(systemName: "arrow.down")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(foregroundColor)
-                .frame(width: 15, height: 15)
+                .frame(width: 16, height: 16)
                 .background(
-                    Rectangle()
-                        .fill(fillColor)
+                    shape.fill(fillColor)
                 )
+                .clipShape(shape)
                 .fixedSize()
         } else {
             Text(badge)
                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
                 .textCase(.uppercase)
                 .lineLimit(1)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2.5)
                 .foregroundStyle(foregroundColor)
                 .background(
-                    Rectangle()
-                        .fill(fillColor)
+                    shape.fill(fillColor)
                 )
+                .clipShape(shape)
                 .fixedSize()
         }
     }
