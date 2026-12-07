@@ -97,7 +97,7 @@ actor PlaybackStateService {
             await firePlayback(videoId: videoId, playTimeMs: Int64(elapsed * 1000))
         } else if let historySession,
                   let watchtimeUrl = historySession.watchtimeUrl,
-                  elapsed > previousWatchtime + 2 {
+                  elapsed > previousWatchtime + 1 {
             let client = innerTube
             Task {
                 do {
@@ -112,6 +112,7 @@ actor PlaybackStateService {
                         playlistId: playlistId,
                         client: .webRemix
                     )
+                    Log.playbackState.debug("YTM final watchtime sent for videoId=\(videoId) end=\(String(format: "%.1f", elapsed))s")
                 } catch {
                     Log.playbackState.error("YTM final watchtime failed for \(videoId): \(error)")
                 }
@@ -241,7 +242,7 @@ actor PlaybackStateService {
                         playlistId: playlistId,
                         fallbackTrackingUrl: fallbackUrl
                     )
-                    if isTracking && currentVideoId == videoId {
+                    if currentVideoId == nil || currentVideoId == videoId {
                         activeHistorySession = session
                         reportedWatchtimeSeconds = playedSeconds
                     }
