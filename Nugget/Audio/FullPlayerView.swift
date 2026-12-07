@@ -20,6 +20,7 @@ struct FullPlayerView: View {
     @State private var editingProgress: Float = 0
     @State private var isEditingSlider = false
     @State private var collapseOffset: CGFloat = 0
+    @State private var queuePullOffset: CGFloat = 0
 
     @ObservedObject private var likeStore = LikeStore.shared
     private var isYouTubeLiked: Bool {
@@ -175,6 +176,10 @@ struct FullPlayerView: View {
         return max(0.75, min(1.78, ratio))
     }
 
+    private var canPullUpToQueue: Bool {
+        !showLyrics && !(np.isVideoMode && np.hasVideo) && !showQueue
+    }
+
     var body: some View {
         ZStack(alignment: .center) {
             GeometryReader { geometry in
@@ -246,8 +251,7 @@ struct FullPlayerView: View {
 
                             SecondaryActionsRow(
                                 showLyrics: $showLyrics,
-                                showQueue: $showQueue,
-                                isRepeatOn: $np.isRepeatOn
+                                isShuffleOn: $np.isShuffleOn
                             )
                             .foregroundStyle(secondaryForeground)
                             .tint(primaryForeground)
@@ -259,6 +263,12 @@ struct FullPlayerView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .offset(y: queuePullOffset)
+                    .overlay(alignment: .bottom) {
+                        if canPullUpToQueue {
+                            bottomQueuePullZone(screenHeight: geometry.size.height)
+                        }
+                    }
                 }
             }
         }
@@ -270,12 +280,14 @@ struct FullPlayerView: View {
         .ignoresSafeArea()
         .offset(y: collapseOffset)
         .animation(.easeInOut(duration: 0.24), value: collapseOffset)
+        .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
         .animation(.easeInOut(duration: 0.24), value: showQueue)
         .simultaneousGesture(collapseDrag)
         .onChange(of: np.videoId) { _, _ in
             np.isVideoMode = false
             showLyrics = false
             showQueue = false
+            queuePullOffset = 0
             preloadLyrics()
         }
         .onChange(of: np.queueSongs.count) { _, _ in
@@ -286,6 +298,7 @@ struct FullPlayerView: View {
             np.preloadNeighborArtwork()
         }
         .onChange(of: showQueue) { _, newValue in
+            queuePullOffset = 0
             if newValue { np.preloadNeighborArtwork() }
         }
         .task { np.preloadNeighborArtwork() }
@@ -299,6 +312,34 @@ struct FullPlayerView: View {
             Color.clear
                 .detailRouteSheet(item: $pendingRoute)
         )
+    }
+
+    private func bottomQueuePullZone(screenHeight: CGFloat) -> some View {
+        let bandHeight: CGFloat = 76
+        return Color.clear
+            .frame(height: bandHeight)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        guard value.translation.height < 0,
+                              abs(value.translation.height) > abs(value.translation.width) else { return }
+                        queuePullOffset = max(-screenHeight * 0.28, value.translation.height * 0.45)
+                    }
+                    .onEnded { value in
+                        let isUpwardVertical = value.translation.height < 0 &&
+                            abs(value.translation.height) > abs(value.translation.width)
+                        let shouldOpenQueue = isUpwardVertical &&
+                            (value.translation.height < -48 || value.predictedEndTranslation.height < -90)
+                        withAnimation(.easeInOut(duration: 0.24)) {
+                            queuePullOffset = 0
+                            if shouldOpenQueue {
+                                showQueue = true
+                            }
+                        }
+                    }
+            )
     }
 
     private func topBar(horizontalPadding: CGFloat) -> some View {
@@ -429,12 +470,14 @@ struct FullPlayerView: View {
     private var collapseDrag: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard value.translation.height > 0,
+                guard !showQueue,
+                      value.translation.height > 0,
                       value.translation.height > abs(value.translation.width) else { return }
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
                 defer { collapseOffset = 0 }
+                guard !showQueue else { return }
                 let isVertical = value.translation.height > abs(value.translation.width)
                 if isVertical, value.translation.height > 140 {
                     onCollapse()
@@ -472,21 +515,18 @@ struct FullPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
-            Button {
+            PlayerLikeButton(
+                isYouTubeLiked: isYouTubeLiked,
+                isSpotifyLiked: isSpotifyLiked,
+                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                activeColor: primaryForeground,
+                inactiveColor: primaryForeground,
+                fontSize: 26
+            ) {
                 guard let song = np.currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
-            } label: {
-                FullPlayerPlatformHeartIcon(
-                    isYouTubeLiked: isYouTubeLiked,
-                    isSpotifyLiked: isSpotifyLiked,
-                    outlineColor: primaryForeground.opacity(0.85),
-                    fillColor: primaryForeground
-                )
-                .frame(width: 48, height: 48)
-                .contentShape(Circle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Like")
+            .frame(width: 48, height: 48)
         }
     }
 
@@ -551,7 +591,7 @@ struct FullPlayerView: View {
             CanvasVideoView(
                 videoId: np.videoId,
                 title: np.title,
-                artist: np.artist,
+                artist: np.displayArtist.isEmpty ? np.artist : np.displayArtist,
                 album: np.albumTitle.isEmpty ? nil : np.albumTitle,
                 isPlaying: np.isPlaying,
                 enabled: settings.canvasEnabled,
@@ -648,226 +688,6 @@ struct FullPlayerView: View {
             }
         }
         .padding(.horizontal, horizontalPadding)
-    }
-}
-
-private struct FullPlayerPlatformHeartIcon: View {
-    let isYouTubeLiked: Bool
-    let isSpotifyLiked: Bool
-    let outlineColor: Color
-    let fillColor: Color
-
-    private var isAnyLiked: Bool {
-        isYouTubeLiked || isSpotifyLiked
-    }
-
-    private var badgeLetter: String? {
-        if isYouTubeLiked && isSpotifyLiked {
-            return nil
-        } else if isYouTubeLiked {
-            return "Y"
-        } else if isSpotifyLiked {
-            return "S"
-        } else {
-            return nil
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            if isAnyLiked {
-                ZStack {
-                    FullPlayerHeartShape()
-                        .fill(fillColor)
-
-                    if let letter = badgeLetter {
-                        Text(letter)
-                            .font(.system(size: 10, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.black)
-                            .offset(y: 0.5)
-                            .blendMode(.destinationOut)
-                    }
-                }
-                .compositingGroup()
-            }
-
-            FullPlayerHeartShape()
-                .stroke(
-                    isAnyLiked ? fillColor : outlineColor,
-                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
-                )
-        }
-        .frame(width: 26, height: 26)
-    }
-}
-
-private struct FullPlayerHeartShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 24.0
-        let sy = rect.height / 24.0
-
-        var path = Path()
-
-        // M12 21
-        path.move(to: CGPoint(x: 12.0 * sx, y: 21.0 * sy))
-
-        // a1 1 0 0 1-.71-.29
-        path.addSVGcircularArc(
-            from: CGPoint(x: 12.0, y: 21.0),
-            to: CGPoint(x: 11.29, y: 20.71),
-            radius: 1.0,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // l-7.77-7.78 -> (3.52, 12.93)
-        path.addLine(to: CGPoint(x: 3.52 * sx, y: 12.93 * sy))
-
-        // a5.26 5.26 0 0 1 0-7.4 -> (3.52, 5.53)
-        path.addSVGcircularArc(
-            from: CGPoint(x: 3.52, y: 12.93),
-            to: CGPoint(x: 3.52, y: 5.53),
-            radius: 5.26,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // a5.24 5.24 0 0 1 7.4 0 -> (10.92, 5.53)
-        path.addSVGcircularArc(
-            from: CGPoint(x: 3.52, y: 5.53),
-            to: CGPoint(x: 10.92, y: 5.53),
-            radius: 5.24,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // l1.08 1.08 -> (12.0, 6.61)
-        path.addLine(to: CGPoint(x: 12.0 * sx, y: 6.61 * sy))
-
-        // l1.08-1.08 -> (13.08, 5.53)
-        path.addLine(to: CGPoint(x: 13.08 * sx, y: 5.53 * sy))
-
-        // a5.24 5.24 0 0 1 7.4 0 -> (20.48, 5.53)
-        path.addSVGcircularArc(
-            from: CGPoint(x: 13.08, y: 5.53),
-            to: CGPoint(x: 20.48, y: 5.53),
-            radius: 5.24,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // a5.26 5.26 0 0 1 0 7.4 -> (20.48, 12.93)
-        path.addSVGcircularArc(
-            from: CGPoint(x: 20.48, y: 5.53),
-            to: CGPoint(x: 20.48, y: 12.93),
-            radius: 5.26,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // l-7.77 7.78 -> (12.71, 20.71)
-        path.addLine(to: CGPoint(x: 12.71 * sx, y: 20.71 * sy))
-
-        // a1 1 0 0 1-.71.29 -> (12.0, 21.0)
-        path.addSVGcircularArc(
-            from: CGPoint(x: 12.71, y: 20.71),
-            to: CGPoint(x: 12.0, y: 21.0),
-            radius: 1.0,
-            largeArc: false,
-            sweep: true,
-            sx: sx,
-            sy: sy
-        )
-
-        // z
-        path.closeSubpath()
-        return path
-    }
-}
-
-private extension Path {
-    mutating func addSVGcircularArc(
-        from p1: CGPoint,
-        to p2: CGPoint,
-        radius r: CGFloat,
-        largeArc: Bool,
-        sweep: Bool,
-        sx: CGFloat,
-        sy: CGFloat
-    ) {
-        let dx = p2.x - p1.x
-        let dy = p2.y - p1.y
-        let chordLength = hypot(dx, dy)
-        guard chordLength > .ulpOfOne else { return }
-
-        let clampedRadius = max(r, chordLength / 2.0)
-        let halfChord = chordLength / 2.0
-        let centerOffset = sqrt(max(0.0, clampedRadius * clampedRadius - halfChord * halfChord))
-
-        let midX = (p1.x + p2.x) / 2.0
-        let midY = (p1.y + p2.y) / 2.0
-
-        // Perpendicular unit vector
-        let nx = -dy / chordLength
-        let ny = dx / chordLength
-
-        // Choose center matching largeArc and sweep flags in SVG coordinates
-        let sign: CGFloat = (largeArc == sweep) ? -1.0 : 1.0
-        let cx = midX + sign * centerOffset * nx
-        let cy = midY + sign * centerOffset * ny
-
-        let startAngle = atan2(p1.y - cy, p1.x - cx)
-        var deltaAngle = atan2(p2.y - cy, p2.x - cx) - startAngle
-
-        if sweep {
-            if deltaAngle < 0 { deltaAngle += 2.0 * .pi }
-        } else {
-            if deltaAngle > 0 { deltaAngle -= 2.0 * .pi }
-        }
-
-        // Split into segments <= 90 degrees for accurate cubic Bezier approximation
-        let segments = max(1, Int(ceil(abs(deltaAngle) / (.pi / 2.0))))
-        let stepAngle = deltaAngle / CGFloat(segments)
-
-        var currentAngle = startAngle
-        for _ in 0..<segments {
-            let nextAngle = currentAngle + stepAngle
-            let t = tan(stepAngle / 4.0)
-            let alpha = (4.0 / 3.0) * t
-
-            let cos1 = cos(currentAngle)
-            let sin1 = sin(currentAngle)
-            let cos2 = cos(nextAngle)
-            let sin2 = sin(nextAngle)
-
-            let q1x = cx + clampedRadius * cos1
-            let q1y = cy + clampedRadius * sin1
-            let q2x = cx + clampedRadius * cos2
-            let q2y = cy + clampedRadius * sin2
-
-            let cp1x = q1x - alpha * clampedRadius * sin1
-            let cp1y = q1y + alpha * clampedRadius * cos1
-            let cp2x = q2x + alpha * clampedRadius * sin2
-            let cp2y = q2y - alpha * clampedRadius * cos2
-
-            addCurve(
-                to: CGPoint(x: q2x * sx, y: q2y * sy),
-                control1: CGPoint(x: cp1x * sx, y: cp1y * sy),
-                control2: CGPoint(x: cp2x * sx, y: cp2y * sy)
-            )
-
-            currentAngle = nextAngle
-        }
     }
 }
 
