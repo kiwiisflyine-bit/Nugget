@@ -239,7 +239,8 @@ actor PlaybackStateService {
                         videoId: videoId,
                         playedSeconds: playedSeconds,
                         playlistId: playlistId,
-                        fallbackTrackingUrl: fallbackUrl
+                        fallbackTrackingUrl: fallbackUrl,
+                        providers: .nuggetLive
                     )
                     hasRecordedPlayback = true
                     if currentVideoId == nil || currentVideoId == videoId {
