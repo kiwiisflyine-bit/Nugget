@@ -85,7 +85,9 @@ struct LibraryView: View {
                     icon: "heart.fill",
                     subtitle: "\(spotifyLikedCount) songs",
                     route: nil,
-                    detailRoute: .spotifyLikedSongs
+                    detailRoute: .spotifyLikedSongs,
+                    usesSharedHeartBadge: true,
+                    forceSpotifyLiked: true
                 )
             )
         }
@@ -417,8 +419,8 @@ struct LibraryView: View {
                     .fill(autoPlaylistGradient())
                 if info.usesSharedHeartBadge {
                     PlatformHeartIcon(
-                        isYouTubeLiked: hasAnyYouTubeLiked,
-                        isSpotifyLiked: hasAnySpotifyLiked,
+                        isYouTubeLiked: info.forceSpotifyLiked ? false : hasAnyYouTubeLiked,
+                        isSpotifyLiked: info.forceSpotifyLiked ? true : hasAnySpotifyLiked,
                         isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                         outlineColor: .white,
                         fillColor: .white,
@@ -778,4 +780,5 @@ struct AutoPlaylistInfo: Identifiable {
     let route: AutoPlaylistRoute?
     var detailRoute: DetailRoute?
     var usesSharedHeartBadge: Bool = false
+    var forceSpotifyLiked: Bool = false
 }
