@@ -21,6 +21,7 @@ struct FullPlayerView: View {
     @State private var isEditingSlider = false
     @State private var collapseOffset: CGFloat = 0
     @State private var queuePullOffset: CGFloat = 0
+    @State private var subviewDismissOffset: CGFloat = 0
 
     @ObservedObject private var likeStore = LikeStore.shared
     private var isYouTubeLiked: Bool {
@@ -204,9 +205,11 @@ struct FullPlayerView: View {
                         if showLyrics {
                             LyricsView(
                                 showLyrics: $showLyrics,
+                                dragDismissOffset: $subviewDismissOffset,
                                 pendingRoute: $pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
+                            .offset(y: subviewDismissOffset)
                         } else if np.isVideoMode && np.hasVideo {
                             musicVideoContent
                         } else if showQueue {
@@ -216,9 +219,18 @@ struct FullPlayerView: View {
                                 isRepeatOn: $np.isRepeatOn,
                                 editingProgress: $editingProgress,
                                 isEditingSlider: $isEditingSlider,
+                                dragDismissOffset: $subviewDismissOffset,
+                                onOpenLyrics: {
+                                    withAnimation(.easeInOut(duration: 0.24)) {
+                                        subviewDismissOffset = 0
+                                        showQueue = false
+                                        showLyrics = true
+                                    }
+                                },
                                 pendingRoute: $pendingRoute,
                                 progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
                             )
+                            .offset(y: subviewDismissOffset)
                         } else {
                             Spacer(minLength: isCompact ? 1 : 4)
 
@@ -281,13 +293,16 @@ struct FullPlayerView: View {
         .offset(y: collapseOffset)
         .animation(.easeInOut(duration: 0.24), value: collapseOffset)
         .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
+        .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
         .animation(.easeInOut(duration: 0.24), value: showQueue)
+        .animation(.easeInOut(duration: 0.24), value: showLyrics)
         .simultaneousGesture(collapseDrag)
         .onChange(of: np.videoId) { _, _ in
             np.isVideoMode = false
             showLyrics = false
             showQueue = false
             queuePullOffset = 0
+            subviewDismissOffset = 0
             preloadLyrics()
         }
         .onChange(of: np.queueSongs.count) { _, _ in
@@ -299,7 +314,11 @@ struct FullPlayerView: View {
         }
         .onChange(of: showQueue) { _, newValue in
             queuePullOffset = 0
+            subviewDismissOffset = 0
             if newValue { np.preloadNeighborArtwork() }
+        }
+        .onChange(of: showLyrics) { _, _ in
+            subviewDismissOffset = 0
         }
         .task { np.preloadNeighborArtwork() }
         .task(id: np.videoId) { preloadLyrics() }
@@ -347,6 +366,7 @@ struct FullPlayerView: View {
             Button {
                 if showLyrics {
                     withAnimation(.easeInOut(duration: 0.24)) {
+                        subviewDismissOffset = 0
                         showLyrics = false
                     }
                 } else {
@@ -561,6 +581,15 @@ struct FullPlayerView: View {
                 isRepeatOn: $np.isRepeatOn,
                 editingProgress: $editingProgress,
                 isEditingSlider: $isEditingSlider,
+                dragDismissOffset: $subviewDismissOffset,
+                onOpenLyrics: {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        subviewDismissOffset = 0
+                        np.isVideoMode = false
+                        showQueue = false
+                        showLyrics = true
+                    }
+                },
                 pendingRoute: $pendingRoute,
                 progressSlider: { progressSlider(horizontalPadding: 32) },
                 isVideoMode: true
