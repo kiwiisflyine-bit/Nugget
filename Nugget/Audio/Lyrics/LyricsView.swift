@@ -71,12 +71,20 @@ struct LyricsView<ProgressSlider: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
+                .contentShape(Rectangle())
+                .gesture(outsideLinesDragGesture)
+
             songInfoRow
+                .contentShape(Rectangle())
+                .gesture(outsideLinesDragGesture)
 
             lyricsBody
                 .layoutPriority(1)
+                .clipped()
 
             playbackControls
+                .contentShape(Rectangle())
+                .gesture(outsideLinesDragGesture)
         }
         .foregroundStyle(primaryForeground)
         .tint(primaryForeground)
@@ -103,6 +111,17 @@ struct LyricsView<ProgressSlider: View>: View {
     private var headerBar: some View {
         Color.clear
             .padding(.top, 16)
+    }
+
+    private var outsideLinesDragGesture: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { value in
+                guard abs(value.translation.height) > abs(value.translation.width),
+                      value.translation.height > 90 else { return }
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    showLyrics = false
+                }
+            }
     }
 
     private var swipeBackGesture: some Gesture {
@@ -137,7 +156,7 @@ struct LyricsView<ProgressSlider: View>: View {
         ZStack(alignment: .bottom) {
             GeometryReader { geo in
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    ScrollView(.vertical) {
                         VStack(alignment: settings.lyricsAlignment.textAlignment.horizontal, spacing: 18) {
                             Spacer().frame(height: 20)
 
@@ -158,6 +177,7 @@ struct LyricsView<ProgressSlider: View>: View {
                         }
                         .padding(.vertical, 8)
                     }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                     .scrollIndicators(.hidden)
                     .onScrollPhaseChange { _, newPhase in
                         if newPhase == .tracking || newPhase == .interacting {
@@ -403,8 +423,9 @@ struct LyricsView<ProgressSlider: View>: View {
                 isYouTubeLiked: isYouTubeLiked,
                 isSpotifyLiked: isSpotifyLiked,
                 isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                activeColor: primaryForeground,
                 inactiveColor: primaryForeground,
-                fontSize: 18
+                fontSize: 22
             ) {
                 guard let song = currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
