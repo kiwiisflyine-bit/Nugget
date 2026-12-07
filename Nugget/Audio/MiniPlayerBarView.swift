@@ -252,7 +252,9 @@ struct MiniPlayerBarView: View {
     private func artistLine(for song: SongItem) -> String {
         let own = artistDisplayString(from: song.artists)
         if !own.isEmpty { return own }
-        if song.videoId == np.videoId { return np.displayArtist }
+        if song.videoId == np.videoId || np.isAlbumQueue {
+            return np.displayArtist
+        }
         return own
     }
 
