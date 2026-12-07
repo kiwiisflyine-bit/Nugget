@@ -10,6 +10,7 @@ import GRDB
 
 struct LibraryView: View {
     @Environment(SettingsStore.self) private var settings
+    @ObservedObject private var likeStore = LikeStore.shared
     @State private var artists: [ArtistEntity] = []
     @State private var playlists: [PlaylistEntity] = []
     @State private var albums: [AlbumEntity] = []
@@ -41,6 +42,14 @@ struct LibraryView: View {
         isSpotifyConnected && settings.syncPlaylists && !spotifyPlaylists.isEmpty
     }
 
+    private var hasAnyYouTubeLiked: Bool {
+        likedSongCount > 0 || !likeStore.youtubeLiked.values.filter { $0 }.isEmpty
+    }
+
+    private var hasAnySpotifyLiked: Bool {
+        spotifyLikedCount > 0 || !likeStore.spotifyLiked.values.filter { $0 }.isEmpty
+    }
+
     private var autoPlaylists: [AutoPlaylistInfo] {
         var items: [AutoPlaylistInfo] = [
             AutoPlaylistInfo(
@@ -48,7 +57,8 @@ struct LibraryView: View {
                 title: "Liked Songs",
                 icon: "heart.fill",
                 subtitle: "\(likedSongCount) songs",
-                route: .likedSongs
+                route: .likedSongs,
+                usesSharedHeartBadge: true
             ),
             AutoPlaylistInfo(
                 id: "downloads",
@@ -405,10 +415,22 @@ struct LibraryView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(autoPlaylistGradient())
-                Image(systemName: info.icon)
-                    .font(.title3)
-                    .foregroundColor(.white)
+                if info.usesSharedHeartBadge {
+                    PlatformHeartIcon(
+                        isYouTubeLiked: hasAnyYouTubeLiked,
+                        isSpotifyLiked: hasAnySpotifyLiked,
+                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                        outlineColor: .white,
+                        fillColor: .white,
+                        size: 26
+                    )
                     .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                } else {
+                    Image(systemName: info.icon)
+                        .font(.title3)
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                }
             }
             .frame(width: 56, height: 56)
             .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -755,4 +777,5 @@ struct AutoPlaylistInfo: Identifiable {
     let subtitle: String?
     let route: AutoPlaylistRoute?
     var detailRoute: DetailRoute?
+    var usesSharedHeartBadge: Bool = false
 }
