@@ -622,7 +622,8 @@ public extension InnerTubeClient {
         videoId: String,
         playedSeconds: TimeInterval,
         playlistId: String? = nil,
-        fallbackTrackingUrl: String? = nil
+        fallbackTrackingUrl: String? = nil,
+        providers: StreamResolveProviders = .none
     ) async throws -> PlaybackHistorySession {
         let cpn = RequestBuilder.randomCpn()
 
@@ -633,17 +634,24 @@ public extension InnerTubeClient {
 
         for candidateClient in [YouTubeClient.webRemix, YouTubeClient.webMusic, YouTubeClient.iOS] {
             do {
+                let sigTs = candidateClient.useSignatureTimestamp ? await providers.signatureTimestamp?() : nil
+                let poToken = candidateClient.useWebPoTokens
+                    ? await providers.poTokenProvider?(videoId)?.playerRequestPoToken
+                    : nil
                 let response: PlayerResponse = try await playerResponse(
                     videoId: videoId,
                     playlistId: playlistId,
-                    client: candidateClient
+                    client: candidateClient,
+                    options: PlayerRequestOptions(signatureTimestamp: sigTs, poToken: poToken)
                 )
                 let candidatePlayback = response.playbackTracking?.videostatsPlaybackUrl?.baseUrl
                 let candidateWatchtime = response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
                 if durationSeconds == nil {
                     durationSeconds = response.videoDetails?.lengthSeconds.flatMap(Int.init)
                 }
-                if let candidatePlayback, !candidatePlayback.isEmpty {
+                if response.playabilityStatus?.status == "OK",
+                   let candidatePlayback,
+                   !candidatePlayback.isEmpty {
                     playbackUrl = candidatePlayback
                     watchtimeUrl = candidateWatchtime
                     resolvedClient = candidateClient
