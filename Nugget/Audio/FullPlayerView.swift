@@ -36,7 +36,9 @@ struct FullPlayerView: View {
     @State private var showQueue = false
     @State private var pendingRoute: DetailRoute?
     @State private var showSongMenu = false
-    @State private var artworkEntryOffset: CGFloat = 0
+    @State private var artworkDragOffset: CGFloat = 0
+    @State private var isSwipingArtwork = false
+    @State private var neighborArtworkImage: UIImage?
     @State private var canvasDominantColors: [Color]?
 
     private var trimmedAlbumTitle: String? {
@@ -291,6 +293,7 @@ struct FullPlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .ignoresSafeArea()
         .offset(y: collapseOffset)
+        .animation(isSwipingArtwork ? nil : .easeInOut(duration: 0.24), value: artworkDragOffset)
         .animation(.easeInOut(duration: 0.24), value: collapseOffset)
         .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
         .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
@@ -303,6 +306,8 @@ struct FullPlayerView: View {
             showQueue = false
             queuePullOffset = 0
             subviewDismissOffset = 0
+            artworkDragOffset = 0
+            isSwipingArtwork = false
             preloadLyrics()
         }
         .onChange(of: np.queueSongs.count) { _, _ in
@@ -465,26 +470,109 @@ struct FullPlayerView: View {
         }
     }
 
-    private var artworkSwipe: some Gesture {
-        DragGesture(minimumDistance: 20)
-            .onEnded { value in
-                guard settings.artworkSwipeNavigation else { return }
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                if value.translation.width < -60, np.hasNext {
-                    np.playNext()
-                    slideInArtwork(fromLeft: false)
-                } else if value.translation.width > 60, np.hasPrevious {
-                    np.playPrevious()
-                    slideInArtwork(fromLeft: true)
-                }
-            }
+    private func neighborSong(forDrag dx: CGFloat) -> SongItem? {
+        if dx < 0, np.hasNext {
+            let nextIdx = np.queueIndex + 1
+            return np.queueSongs.indices.contains(nextIdx) ? np.queueSongs[nextIdx] : nil
+        }
+        if dx > 0, np.hasPrevious {
+            let prevIdx = np.queueIndex - 1
+            return np.queueSongs.indices.contains(prevIdx) ? np.queueSongs[prevIdx] : nil
+        }
+        return nil
     }
 
-    private func slideInArtwork(fromLeft: Bool) {
-        artworkEntryOffset = fromLeft ? -600 : 600
-        withAnimation(.easeInOut(duration: 0.24)) {
-            artworkEntryOffset = 0
+    private func loadNeighborArtwork(for song: SongItem?) {
+        guard let urlStr = song?.thumbnailUrl, let url = URL(string: urlStr) else {
+            neighborArtworkImage = nil
+            return
         }
+        Task {
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let img = UIImage(data: data) {
+                await MainActor.run {
+                    self.neighborArtworkImage = img
+                }
+            }
+        }
+    }
+
+    private func artworkSwipeGesture(cardSpan: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard settings.artworkSwipeNavigation else { return }
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+
+                isSwipingArtwork = true
+                let rawDx = value.translation.width
+
+                if rawDx < 0 {
+                    if np.hasNext {
+                        artworkDragOffset = max(-cardSpan, rawDx)
+                        if neighborArtworkImage == nil {
+                            loadNeighborArtwork(for: neighborSong(forDrag: rawDx))
+                        }
+                    } else {
+                        artworkDragOffset = max(-24, rawDx * 0.2)
+                    }
+                } else if rawDx > 0 {
+                    if np.hasPrevious {
+                        artworkDragOffset = min(cardSpan, rawDx)
+                        if neighborArtworkImage == nil {
+                            loadNeighborArtwork(for: neighborSong(forDrag: rawDx))
+                        }
+                    } else {
+                        artworkDragOffset = min(24, rawDx * 0.2)
+                    }
+                }
+            }
+            .onEnded { value in
+                guard settings.artworkSwipeNavigation else {
+                    isSwipingArtwork = false
+                    artworkDragOffset = 0
+                    return
+                }
+
+                let dx = value.translation.width
+                let predDx = value.predictedEndTranslation.width
+                let shouldNext = np.hasNext && (dx < -70 || predDx < -140)
+                let shouldPrev = np.hasPrevious && (dx > 70 || predDx > 140)
+
+                if shouldNext {
+                    isSwipingArtwork = false
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        artworkDragOffset = -cardSpan
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.19) {
+                        np.playNext()
+                        isSwipingArtwork = true
+                        artworkDragOffset = 0
+                        neighborArtworkImage = nil
+                        DispatchQueue.main.async {
+                            isSwipingArtwork = false
+                        }
+                    }
+                } else if shouldPrev {
+                    isSwipingArtwork = false
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        artworkDragOffset = cardSpan
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.19) {
+                        np.playPrevious()
+                        isSwipingArtwork = true
+                        artworkDragOffset = 0
+                        neighborArtworkImage = nil
+                        DispatchQueue.main.async {
+                            isSwipingArtwork = false
+                        }
+                    }
+                } else {
+                    isSwipingArtwork = false
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        artworkDragOffset = 0
+                    }
+                }
+            }
     }
 
     private var collapseDrag: some Gesture {
@@ -602,7 +690,7 @@ struct FullPlayerView: View {
         ZStack {
             VideoPlayerView()
             if !np.isVideoReady {
-                artworkImage
+                artworkImage(np.thumbnailUIImage)
                     .transition(.opacity)
             }
         }
@@ -615,31 +703,61 @@ struct FullPlayerView: View {
 
     private func artworkCard(maxHeight: CGFloat, horizontalPadding: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let cardSide = min(maxHeight * artworkAspectRatio, 368)
+        let cardSpan = cardSide + horizontalPadding + 16
+
         return ZStack {
-            artworkImage
-            CanvasVideoView(
-                videoId: np.videoId,
-                title: np.title,
-                artist: np.displayArtist.isEmpty ? np.artist : np.displayArtist,
-                album: np.albumTitle.isEmpty ? nil : np.albumTitle,
-                isPlaying: np.isPlaying,
-                enabled: settings.canvasEnabled,
-                onDominantColorsChange: { canvasDominantColors = $0 }
+            // Incoming neighbor artwork sliding in behind/alongside current card
+            if artworkDragOffset != 0, let neighbor = neighborSong(forDrag: artworkDragOffset) {
+                let isDraggingLeft = artworkDragOffset < 0
+                let incomingOffset = isDraggingLeft
+                    ? (cardSpan + artworkDragOffset)
+                    : (-cardSpan + artworkDragOffset)
+
+                artworkImage(neighborArtworkImage)
+                    .aspectRatio(artworkAspectRatio, contentMode: .fit)
+                    .frame(maxHeight: maxHeight)
+                    .clipShape(shape)
+                    .shadow(
+                        color: Color.black.opacity(activeColorScheme == .light ? 0.18 : 0.42),
+                        radius: 22,
+                        x: 0,
+                        y: 12
+                    )
+                    .scaleEffect(np.isPlaying ? 1.0 : 0.78)
+                    .offset(x: incomingOffset)
+            }
+
+            // Current artwork card tracking drag
+            ZStack {
+                artworkImage(np.thumbnailUIImage)
+                CanvasVideoView(
+                    videoId: np.videoId,
+                    title: np.title,
+                    artist: np.displayArtist.isEmpty ? np.artist : np.displayArtist,
+                    album: np.albumTitle.isEmpty ? nil : np.albumTitle,
+                    isPlaying: np.isPlaying,
+                    enabled: settings.canvasEnabled,
+                    onDominantColorsChange: { canvasDominantColors = $0 }
+                )
+            }
+            .aspectRatio(artworkAspectRatio, contentMode: .fit)
+            .frame(maxHeight: maxHeight)
+            .clipShape(shape)
+            .shadow(
+                color: Color.black.opacity(activeColorScheme == .light ? 0.18 : 0.42),
+                radius: 22,
+                x: 0,
+                y: 12
             )
+            .scaleEffect(np.isPlaying ? 1.0 : 0.78)
+            .animation(.easeInOut(duration: 0.14), value: np.isPlaying)
+            .offset(x: artworkDragOffset)
         }
-        .aspectRatio(artworkAspectRatio, contentMode: .fit)
-        .frame(maxHeight: maxHeight)
-        .clipShape(shape)
-        .shadow(
-            color: Color.black.opacity(activeColorScheme == .light ? 0.18 : 0.42),
-            radius: 22,
-            x: 0,
-            y: 12
-        )
-        .scaleEffect(np.isPlaying ? 1.0 : 0.78)
-        .animation(.easeInOut(duration: 0.14), value: np.isPlaying)
-        .offset(x: artworkEntryOffset)
-        .gesture(artworkSwipe)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .contentShape(Rectangle())
+        .gesture(artworkSwipeGesture(cardSpan: cardSpan))
         .onTapGesture {
             guard np.hasVideo else { return }
             showQueue = true
@@ -648,10 +766,10 @@ struct FullPlayerView: View {
         .padding(.horizontal, horizontalPadding)
     }
 
-    private var artworkImage: some View {
+    private func artworkImage(_ uiImage: UIImage?) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Group {
-            if let uiImage = np.thumbnailUIImage {
+            if let uiImage {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
