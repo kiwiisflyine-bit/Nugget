@@ -616,36 +616,44 @@ public extension InnerTubeClient {
     }
 
     /// Registers a song play with YouTube Music's watch history using an
-    /// authenticated `WEB_REMIX` `/player` call so the tracking URLs match the
-    /// active user session and client identity, then sends both the initial
-    /// `playback` beacon and a `watchtime` progress ping.
+    /// authenticated `/player` call so the tracking URLs match the active user
+    /// session and client identity, then sends the initial `playback` beacon.
     func reportPlaybackToHistory(
         videoId: String,
         playedSeconds: TimeInterval,
         playlistId: String? = nil,
         fallbackTrackingUrl: String? = nil
     ) async throws -> PlaybackHistorySession {
-        let client = YouTubeClient.webRemix
         let cpn = RequestBuilder.randomCpn()
 
         var playbackUrl: String?
         var watchtimeUrl: String?
         var durationSeconds: Int?
+        var resolvedClient: YouTubeClient = .webRemix
 
-        do {
-            let response: PlayerResponse = try await playerResponse(
-                videoId: videoId,
-                playlistId: playlistId,
-                client: client
-            )
-            playbackUrl = response.playbackTracking?.videostatsPlaybackUrl?.baseUrl
-            watchtimeUrl = response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
-            durationSeconds = response.videoDetails?.lengthSeconds.flatMap(Int.init)
-            if playbackUrl == nil {
-                SwiftyTubeLog.notice("WEB_REMIX playerResponse for \(videoId) omitted videostatsPlaybackUrl (status=\(response.playabilityStatus?.status ?? "nil"))")
+        for candidateClient in [YouTubeClient.webRemix, YouTubeClient.webMusic, YouTubeClient.iOS] {
+            do {
+                let response: PlayerResponse = try await playerResponse(
+                    videoId: videoId,
+                    playlistId: playlistId,
+                    client: candidateClient
+                )
+                let candidatePlayback = response.playbackTracking?.videostatsPlaybackUrl?.baseUrl
+                let candidateWatchtime = response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
+                if durationSeconds == nil {
+                    durationSeconds = response.videoDetails?.lengthSeconds.flatMap(Int.init)
+                }
+                if let candidatePlayback, !candidatePlayback.isEmpty {
+                    playbackUrl = candidatePlayback
+                    watchtimeUrl = candidateWatchtime
+                    resolvedClient = candidateClient
+                    break
+                } else {
+                    SwiftyTubeLog.notice("\(candidateClient) playerResponse for \(videoId) omitted videostatsPlaybackUrl (status=\(response.playabilityStatus?.status ?? "nil"))")
+                }
+            } catch {
+                SwiftyTubeLog.notice("\(candidateClient) playerResponse failed for \(videoId): \(error)")
             }
-        } catch {
-            SwiftyTubeLog.notice("WEB_REMIX playerResponse failed for \(videoId): \(error)")
         }
 
         if playbackUrl == nil {
@@ -655,35 +663,20 @@ public extension InnerTubeClient {
             throw PlaybackTrackingError.missingPlaybackTrackingUrl(videoId: videoId)
         }
 
-        var playbackExtras: [URLQueryItem] = [URLQueryItem(name: "rtn", value: "0")]
+        var playbackExtras: [URLQueryItem] = [
+            URLQueryItem(name: "rtn", value: "0"),
+            URLQueryItem(name: "cmt", value: String(format: "%.3f", max(0, playedSeconds)))
+        ]
         if let durationSeconds, durationSeconds > 0 {
             playbackExtras.append(URLQueryItem(name: "len", value: "\(durationSeconds)"))
         }
         try await registerPlayback(
             trackingUrl: playbackUrl,
             playlistId: playlistId,
-            client: client,
+            client: resolvedClient,
             cpn: cpn,
             extraQueryItems: playbackExtras
         )
-
-        if let watchtimeUrl, !watchtimeUrl.isEmpty {
-            do {
-                try await registerWatchtime(
-                    trackingUrl: watchtimeUrl,
-                    cpn: cpn,
-                    startSeconds: 0,
-                    endSeconds: playedSeconds,
-                    durationSeconds: durationSeconds,
-                    state: "playing",
-                    isFinal: false,
-                    playlistId: playlistId,
-                    client: client
-                )
-            } catch {
-                SwiftyTubeLog.notice("Initial watchtime ping failed for \(videoId): \(error)")
-            }
-        }
 
         return PlaybackHistorySession(
             cpn: cpn,
