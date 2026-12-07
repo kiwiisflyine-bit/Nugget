@@ -125,7 +125,6 @@ actor PlaybackStateService {
     }
 
     private func firePlayback(videoId: String, playTimeMs: Int64) async {
-        hasRecordedPlayback = true
         await recordPlayback(videoId: videoId, playTimeMs: playTimeMs)
     }
 
@@ -242,6 +241,7 @@ actor PlaybackStateService {
                         playlistId: playlistId,
                         fallbackTrackingUrl: fallbackUrl
                     )
+                    hasRecordedPlayback = true
                     if currentVideoId == nil || currentVideoId == videoId {
                         activeHistorySession = session
                         reportedWatchtimeSeconds = playedSeconds
