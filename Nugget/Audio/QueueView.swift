@@ -20,6 +20,8 @@ struct QueueView<ProgressSlider: View>: View {
     @Binding var isRepeatOn: Bool
     @Binding var editingProgress: Float
     @Binding var isEditingSlider: Bool
+    @Binding var dragDismissOffset: CGFloat
+    var onOpenLyrics: (() -> Void)? = nil
     let pendingRoute: Binding<DetailRoute?>
     @ViewBuilder var progressSlider: () -> ProgressSlider
     var isVideoMode: Bool = false
@@ -92,12 +94,20 @@ struct QueueView<ProgressSlider: View>: View {
     }
 
     private var aboveListDismissGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard value.translation.height > 0,
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                dragDismissOffset = max(0, value.translation.height)
+            }
             .onEnded { value in
                 let isDownwardVertical = value.translation.height > 0 &&
                     abs(value.translation.height) > abs(value.translation.width)
-                if isDownwardVertical && (value.translation.height > 45 || value.predictedEndTranslation.height > 85) {
-                    withAnimation(.easeInOut(duration: 0.24)) {
+                let shouldDismiss = isDownwardVertical &&
+                    (value.translation.height > 75 || value.predictedEndTranslation.height > 130)
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    dragDismissOffset = 0
+                    if shouldDismiss {
                         showQueue = false
                     }
                 }
@@ -112,6 +122,7 @@ struct QueueView<ProgressSlider: View>: View {
                       isHorizontal,
                       value.translation.width > 80 else { return }
                 withAnimation(.easeInOut(duration: 0.24)) {
+                    dragDismissOffset = 0
                     if isVideoMode {
                         np.isVideoMode = false
                         showQueue = false
@@ -193,7 +204,17 @@ struct QueueView<ProgressSlider: View>: View {
                     .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
 
                     SecondaryActionsRow(
-                        isShuffleOn: $isShuffleOn
+                        isShuffleOn: $isShuffleOn,
+                        onSelectLyrics: {
+                            dragDismissOffset = 0
+                            if let onOpenLyrics {
+                                onOpenLyrics()
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.24)) {
+                                    showQueue = false
+                                }
+                            }
+                        }
                     )
                 }
                 .padding(.bottom, 16)
@@ -257,6 +278,7 @@ struct QueueView<ProgressSlider: View>: View {
         .contentShape(Rectangle())
         .onTapGesture {
             withAnimation(.easeInOut(duration: 0.24)) {
+                dragDismissOffset = 0
                 showQueue = false
             }
         }
