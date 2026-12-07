@@ -91,6 +91,19 @@ struct QueueView<ProgressSlider: View>: View {
             .simultaneousGesture(backSwipeGesture)
     }
 
+    private var aboveListDismissGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onEnded { value in
+                let isDownwardVertical = value.translation.height > 0 &&
+                    abs(value.translation.height) > abs(value.translation.width)
+                if isDownwardVertical && (value.translation.height > 45 || value.predictedEndTranslation.height > 85) {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showQueue = false
+                    }
+                }
+            }
+    }
+
     private var backSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 16)
             .onEnded { value in
@@ -114,12 +127,18 @@ struct QueueView<ProgressSlider: View>: View {
     private var queueContent: some View {
         VStack(spacing: 0) {
             if !isVideoMode {
-                queueHeader
-                    .padding(.horizontal, 20)
-                playbackPillsRow
+                VStack(spacing: 0) {
+                    queueHeader
+                        .padding(.horizontal, 20)
+                    playbackPillsRow
+                }
+                .contentShape(Rectangle())
+                .gesture(aboveListDismissGesture)
             }
 
             queueListHeaderRow
+                .contentShape(Rectangle())
+                .gesture(aboveListDismissGesture)
 
             ScrollViewReader { proxy in
                 List {
