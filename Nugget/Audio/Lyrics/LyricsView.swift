@@ -14,6 +14,7 @@ struct LyricsView<ProgressSlider: View>: View {
     @Environment(\.colorScheme) private var environmentColorScheme
 
     @Binding var showLyrics: Bool
+    @Binding var dragDismissOffset: CGFloat
     let pendingRoute: Binding<DetailRoute?>
     @ViewBuilder var progressSlider: () -> ProgressSlider
 
@@ -114,12 +115,22 @@ struct LyricsView<ProgressSlider: View>: View {
     }
 
     private var outsideLinesDragGesture: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                guard value.translation.height > 0,
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                dragDismissOffset = max(0, value.translation.height)
+            }
             .onEnded { value in
-                guard abs(value.translation.height) > abs(value.translation.width),
-                      value.translation.height > 90 else { return }
+                let isDownwardVertical = value.translation.height > 0 &&
+                    abs(value.translation.height) > abs(value.translation.width)
+                let shouldClose = isDownwardVertical &&
+                    (value.translation.height > 75 || value.predictedEndTranslation.height > 130)
                 withAnimation(.easeInOut(duration: 0.24)) {
-                    showLyrics = false
+                    dragDismissOffset = 0
+                    if shouldClose {
+                        showLyrics = false
+                    }
                 }
             }
     }
@@ -132,6 +143,7 @@ struct LyricsView<ProgressSlider: View>: View {
                       isHorizontal,
                       value.translation.width > 80 else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
+                    dragDismissOffset = 0
                     showLyrics = false
                 }
             }
