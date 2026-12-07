@@ -578,7 +578,7 @@ public extension InnerTubeClient {
     enum PlaybackTrackingError: Error, CustomStringConvertible {
         case missingPlaybackTrackingUrl(videoId: String)
 
-        var description: String {
+        public var description: String {
             switch self {
             case .missingPlaybackTrackingUrl(let videoId):
                 return "No videostatsPlaybackUrl returned for videoId=\(videoId)"
