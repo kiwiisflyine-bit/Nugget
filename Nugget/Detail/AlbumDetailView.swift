@@ -228,6 +228,16 @@ extension AlbumDetailViewModel {
             }
         }
 
+        if !artists.isEmpty {
+            songs = songs.map { song in
+                var updated = song
+                if updated.artists.isEmpty {
+                    updated.artists = artists
+                }
+                return updated
+            }
+        }
+
         // Set songCount from actual count if header value wasn't parsed
         if songCount == 0 { songCount = songs.count }
 
