@@ -181,30 +181,44 @@ struct PlayerTransportAirPlayFooter: View {
 struct SecondaryActionsRow: View {
     @Binding var showLyrics: Bool
     @Binding var isShuffleOn: Bool
+    var onSelectLyrics: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     private var ink: Color { playerInkColor(for: colorScheme) }
 
     init(
         showLyrics: Binding<Bool> = .constant(false),
-        isShuffleOn: Binding<Bool>
+        isShuffleOn: Binding<Bool>,
+        onSelectLyrics: (() -> Void)? = nil
     ) {
         self._showLyrics = showLyrics
         self._isShuffleOn = isShuffleOn
+        self.onSelectLyrics = onSelectLyrics
     }
 
     var body: some View {
         HStack(spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.24)) {
-                    showLyrics.toggle()
+                if let onSelectLyrics {
+                    onSelectLyrics()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showLyrics.toggle()
+                    }
                 }
             } label: {
-                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
-                    .font(.title3)
-                    .foregroundStyle(showLyrics ? ink : ink.opacity(0.7))
-                    .padding(10)
-                    .background(showLyrics ? Circle().fill(ink.opacity(0.15)) : Circle().fill(.clear))
+                ZStack {
+                    if showLyrics {
+                        Circle()
+                            .fill(ink.opacity(0.15))
+                            .frame(width: 40, height: 40)
+                    }
+                    Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                        .font(.title3)
+                        .foregroundStyle(showLyrics ? ink : ink.opacity(0.7))
+                }
+                .frame(width: 52, height: 48)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
@@ -223,11 +237,18 @@ struct SecondaryActionsRow: View {
                     }
                 }
             } label: {
-                Image(systemName: "shuffle")
-                    .font(.title3)
-                    .foregroundStyle(isShuffleOn ? ink : ink.opacity(0.7))
-                    .padding(10)
-                    .background(isShuffleOn ? Circle().fill(ink.opacity(0.15)) : Circle().fill(.clear))
+                ZStack {
+                    if isShuffleOn {
+                        Circle()
+                            .fill(ink.opacity(0.15))
+                            .frame(width: 40, height: 40)
+                    }
+                    Image(systemName: "shuffle")
+                        .font(.title3)
+                        .foregroundStyle(isShuffleOn ? ink : ink.opacity(0.7))
+                }
+                .frame(width: 52, height: 48)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
@@ -241,13 +262,16 @@ struct PlayerAirPlayControl: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        Button {} label: {
+        ZStack {
             Image(systemName: "airplayaudio")
                 .font(.title3)
                 .foregroundStyle(playerInkColor(for: colorScheme).opacity(0.7))
-                .padding(10)
+
+            AirPlayButton()
+                .frame(width: 52, height: 48)
         }
-        .overlay(AirPlayButton())
+        .frame(width: 52, height: 48)
+        .contentShape(Rectangle())
         .accessibilityLabel("AirPlay")
     }
 }
