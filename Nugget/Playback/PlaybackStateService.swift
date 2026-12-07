@@ -1,8 +1,8 @@
 //
-// PlaybackStateService.swift
+//  PlaybackStateService.swift
 //  Nugget
 //
-// Created on 30/06/2026.
+//  Created on 30/06/2026.
 //
 
 import Foundation
@@ -29,7 +29,7 @@ actor PlaybackStateService {
 
     func startTracking(videoId: String) async {
         let playlistId = await MainActor.run {
-            NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })?.playlistId
+            NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })?.playlistId
         }
         currentVideoId = videoId
         currentPlaylistId = playlistId
@@ -98,18 +98,23 @@ actor PlaybackStateService {
         } else if let historySession,
                   let watchtimeUrl = historySession.watchtimeUrl,
                   elapsed > previousWatchtime + 2 {
+            let client = innerTube
             Task {
-                try? await InnerTubeClient.nuggetShared.registerWatchtime(
-                    trackingUrl: watchtimeUrl,
-                    cpn: historySession.cpn,
-                    startSeconds: previousWatchtime,
-                    endSeconds: elapsed,
-                    durationSeconds: historySession.durationSeconds,
-                    state: "paused",
-                    isFinal: true,
-                    playlistId: playlistId,
-                    client: .webRemix
-                )
+                do {
+                    try await client.registerWatchtime(
+                        trackingUrl: watchtimeUrl,
+                        cpn: historySession.cpn,
+                        startSeconds: previousWatchtime,
+                        endSeconds: elapsed,
+                        durationSeconds: historySession.durationSeconds,
+                        state: "paused",
+                        isFinal: true,
+                        playlistId: playlistId,
+                        client: .webRemix
+                    )
+                } catch {
+                    Log.playbackState.error("YTM final watchtime failed for \(videoId): \(error)")
+                }
             }
         } else if elapsed < historyDurationThreshold {
             Log.playbackState.debug(
@@ -125,7 +130,8 @@ actor PlaybackStateService {
 
     @discardableResult
     private func bankPlayTime(videoId: String, elapsedMs: Int64, minimumMs: Int64) async -> Int64 {
-        guard SettingsStore.shared.trackPlayHistory else { return 0 }
+        let trackHistoryEnabled = await MainActor.run { SettingsStore.shared.trackPlayHistory }
+        guard trackHistoryEnabled else { return 0 }
         let delta = elapsedMs - bankedPlayTimeMs
         guard delta >= minimumMs, delta > 0, !videoId.isEmpty else { return 0 }
         do {
@@ -143,7 +149,7 @@ actor PlaybackStateService {
     /// so banking and history never hit a missing row. No-op when present.
     private func ensureSongEntity(videoId: String) async {
         let queueSong: SongItem? = await MainActor.run {
-            NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })
+            NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })
         }
         do {
             try await db.write { db in
@@ -151,7 +157,7 @@ actor PlaybackStateService {
                 let entity = SongEntity(
                     id: videoId,
                     title: queueSong?.title ?? videoId,
-                    artistName: queueSong.flatMap { $0.artists.first?.name ?? $0.artistNamesDisplay },
+                    artistName: queueSong.flatMap { \$0.artists.first?.name ?? \$0.artistNamesDisplay },
                     albumName: queueSong?.album,
                     duration: queueSong?.duration ?? 0,
                     thumbnailUrl: queueSong?.thumbnailUrl ?? ArtworkURLs.fallback(for: videoId),
@@ -175,7 +181,8 @@ actor PlaybackStateService {
     }
 
     private func recordPlayback(videoId: String, playTimeMs: Int64) async {
-        guard SettingsStore.shared.trackPlayHistory else {
+        let trackHistoryEnabled = await MainActor.run { SettingsStore.shared.trackPlayHistory }
+        guard trackHistoryEnabled else {
             Log.playbackState.debug("Play history tracking disabled — skipping recording")
             return
         }
@@ -202,7 +209,7 @@ actor PlaybackStateService {
                 let recorded = (try? await SpotifyLibraryStore.shared.recordPlay(videoId: videoId)) ?? false
                 if !recorded {
                     let song = await MainActor.run {
-                        NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })
+                        NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })
                             ?? NowPlaying.shared.currentSong
                     }
                     if let song, let matched = await SpotifyLibraryService.shared.resolveSpotifyTrack(for: song) {
@@ -221,10 +228,7 @@ actor PlaybackStateService {
 
             let primaryStore = CookieStore.primary
             if await primaryStore.isLoggedIn() {
-                let currentAuth = await innerTube.currentAuth()
-                if currentAuth.cookies.isEmpty || currentAuth.sapisid == nil {
-                    await innerTube.loadState(from: primaryStore)
-                }
+                await innerTube.loadState(from: primaryStore)
                 await innerTube.syncNuggetLocale()
 
                 let fallbackUrl = await getCachedTrackingUrl(videoId: videoId)
@@ -241,8 +245,9 @@ actor PlaybackStateService {
                         activeHistorySession = session
                         reportedWatchtimeSeconds = playedSeconds
                     }
+                    Log.playbackState.debug("YTM history reported for videoId=\(videoId) cpn=\(session.cpn)")
                 } catch {
-                    Log.playbackState.error("YTM playback registration failed: \(error)")
+                    Log.playbackState.error("YTM playback registration failed for \(videoId): \(error)")
                 }
             } else {
                 Log.playbackState.debug("Not signed in to YouTube Music — skipping remote YTM history registration")
