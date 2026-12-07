@@ -575,6 +575,17 @@ public extension InnerTubeClient {
         public let durationSeconds: Int?
     }
 
+    enum PlaybackTrackingError: Error, CustomStringConvertible {
+        case missingPlaybackTrackingUrl(videoId: String)
+
+        var description: String {
+            switch self {
+            case .missingPlaybackTrackingUrl(let videoId):
+                return "No videostatsPlaybackUrl returned for videoId=\(videoId)"
+            }
+        }
+    }
+
     func registerPlayback(
         trackingUrl: String,
         playlistId: String? = nil,
@@ -592,12 +603,13 @@ public extension InnerTubeClient {
             cpn: cpn,
             extraQueryItems: extraQueryItems
         ) else {
-            SwiftyTubeLog.error("Failed to build playback tracking request")
+            SwiftyTubeLog.error("Failed to build playback tracking request for url=\(trackingUrl.prefix(80))")
             throw InnerTubeError.invalidResponse
         }
         let (data, http) = try await HttpClient.data(for: request, session: session)
         guard (200 ... 299).contains(http.statusCode) else {
-            SwiftyTubeLog.error("Playback tracking HTTP \(http.statusCode)")
+            let bodyPreview = String(data: data.prefix(200), encoding: .utf8) ?? "<non-utf8>"
+            SwiftyTubeLog.error("Playback tracking HTTP \(http.statusCode) for video/url=\(trackingUrl.prefix(80)) body=\(bodyPreview)")
             throw InnerTubeError.httpError(statusCode: http.statusCode, data: data)
         }
         SwiftyTubeLog.debug("Playback registered - status=\(http.statusCode) bytes=\(data.count)")
@@ -620,21 +632,27 @@ public extension InnerTubeClient {
         var watchtimeUrl: String?
         var durationSeconds: Int?
 
-        if let response: PlayerResponse = try? await playerResponse(
-            videoId: videoId,
-            playlistId: playlistId,
-            client: client
-        ) {
+        do {
+            let response: PlayerResponse = try await playerResponse(
+                videoId: videoId,
+                playlistId: playlistId,
+                client: client
+            )
             playbackUrl = response.playbackTracking?.videostatsPlaybackUrl?.baseUrl
             watchtimeUrl = response.playbackTracking?.videostatsWatchtimeUrl?.baseUrl
             durationSeconds = response.videoDetails?.lengthSeconds.flatMap(Int.init)
+            if playbackUrl == nil {
+                SwiftyTubeLog.notice("WEB_REMIX playerResponse for \(videoId) omitted videostatsPlaybackUrl (status=\(response.playabilityStatus?.status ?? "nil"))")
+            }
+        } catch {
+            SwiftyTubeLog.notice("WEB_REMIX playerResponse failed for \(videoId): \(error)")
         }
 
         if playbackUrl == nil {
             playbackUrl = fallbackTrackingUrl
         }
-        guard let playbackUrl else {
-            throw InnerTubeError.invalidResponse
+        guard let playbackUrl, !playbackUrl.isEmpty else {
+            throw PlaybackTrackingError.missingPlaybackTrackingUrl(videoId: videoId)
         }
 
         var playbackExtras: [URLQueryItem] = [URLQueryItem(name: "rtn", value: "0")]
@@ -649,18 +667,22 @@ public extension InnerTubeClient {
             extraQueryItems: playbackExtras
         )
 
-        if let watchtimeUrl {
-            try? await registerWatchtime(
-                trackingUrl: watchtimeUrl,
-                cpn: cpn,
-                startSeconds: 0,
-                endSeconds: playedSeconds,
-                durationSeconds: durationSeconds,
-                state: "playing",
-                isFinal: false,
-                playlistId: playlistId,
-                client: client
-            )
+        if let watchtimeUrl, !watchtimeUrl.isEmpty {
+            do {
+                try await registerWatchtime(
+                    trackingUrl: watchtimeUrl,
+                    cpn: cpn,
+                    startSeconds: 0,
+                    endSeconds: playedSeconds,
+                    durationSeconds: durationSeconds,
+                    state: "playing",
+                    isFinal: false,
+                    playlistId: playlistId,
+                    client: client
+                )
+            } catch {
+                SwiftyTubeLog.notice("Initial watchtime ping failed for \(videoId): \(error)")
+            }
         }
 
         return PlaybackHistorySession(
