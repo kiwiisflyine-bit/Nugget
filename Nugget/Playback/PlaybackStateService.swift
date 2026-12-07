@@ -29,7 +29,7 @@ actor PlaybackStateService {
 
     func startTracking(videoId: String) async {
         let playlistId = await MainActor.run {
-            NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })?.playlistId
+            NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })?.playlistId
         }
         currentVideoId = videoId
         currentPlaylistId = playlistId
@@ -149,7 +149,7 @@ actor PlaybackStateService {
     /// so banking and history never hit a missing row. No-op when present.
     private func ensureSongEntity(videoId: String) async {
         let queueSong: SongItem? = await MainActor.run {
-            NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })
+            NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })
         }
         do {
             try await db.write { db in
@@ -157,7 +157,7 @@ actor PlaybackStateService {
                 let entity = SongEntity(
                     id: videoId,
                     title: queueSong?.title ?? videoId,
-                    artistName: queueSong.flatMap { \$0.artists.first?.name ?? \$0.artistNamesDisplay },
+                    artistName: queueSong.flatMap { $0.artists.first?.name ?? $0.artistNamesDisplay },
                     albumName: queueSong?.album,
                     duration: queueSong?.duration ?? 0,
                     thumbnailUrl: queueSong?.thumbnailUrl ?? ArtworkURLs.fallback(for: videoId),
@@ -209,7 +209,7 @@ actor PlaybackStateService {
                 let recorded = (try? await SpotifyLibraryStore.shared.recordPlay(videoId: videoId)) ?? false
                 if !recorded {
                     let song = await MainActor.run {
-                        NowPlaying.shared.queueSongs.first(where: { \$0.videoId == videoId })
+                        NowPlaying.shared.queueSongs.first(where: { $0.videoId == videoId })
                             ?? NowPlaying.shared.currentSong
                     }
                     if let song, let matched = await SpotifyLibraryService.shared.resolveSpotifyTrack(for: song) {
