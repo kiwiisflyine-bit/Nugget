@@ -177,28 +177,24 @@ struct PlayerTransportAirPlayFooter: View {
     }
 }
 
-// MARK: - SecondaryActionsRow (Lyrics left, AirPlay center, Queue + Repeat right)
+// MARK: - SecondaryActionsRow (Lyrics left, AirPlay center, Shuffle right)
 struct SecondaryActionsRow: View {
     @Binding var showLyrics: Bool
-    @Binding var showQueue: Bool
-    @Binding var isRepeatOn: Bool
+    @Binding var isShuffleOn: Bool
     @Environment(\.colorScheme) private var colorScheme
 
     private var ink: Color { playerInkColor(for: colorScheme) }
 
     init(
         showLyrics: Binding<Bool> = .constant(false),
-        showQueue: Binding<Bool>,
-        isRepeatOn: Binding<Bool>
+        isShuffleOn: Binding<Bool>
     ) {
         self._showLyrics = showLyrics
-        self._showQueue = showQueue
-        self._isRepeatOn = isRepeatOn
+        self._isShuffleOn = isShuffleOn
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            // Left: Lyrics toggle
             Button {
                 withAnimation(.easeInOut(duration: 0.24)) {
                     showLyrics.toggle()
@@ -214,37 +210,28 @@ struct SecondaryActionsRow: View {
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Lyrics")
 
-            // Center: AirPlay / Audio output
             PlayerAirPlayControl()
                 .frame(maxWidth: .infinity)
 
-            // Right: Queue + Repeat stacked like Apple Music
-            ZStack(alignment: .topTrailing) {
-                Button {
-                    showQueue.toggle()
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.title3)
-                        .foregroundStyle(showQueue ? ink : ink.opacity(0.7))
-                        .padding(10)
-                        .background(showQueue ? Circle().fill(ink.opacity(0.15)) : Circle().fill(.clear))
-                }
-                .accessibilityLabel("Queue")
-
-                if !showQueue {
-                    Button {
-                        isRepeatOn.toggle()
-                    } label: {
-                        Image(systemName: isRepeatOn ? "repeat.1" : "repeat")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(isRepeatOn ? ink : ink.opacity(0.7))
-                            .padding(4)
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isShuffleOn.toggle()
+                    if isShuffleOn {
+                        NowPlaying.shared.shuffleQueue()
+                    } else {
+                        NowPlaying.shared.disableShuffle()
                     }
-                    .offset(x: 2, y: -2)
-                    .accessibilityLabel(isRepeatOn ? "Repeat one" : "Repeat all")
                 }
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.title3)
+                    .foregroundStyle(isShuffleOn ? ink : ink.opacity(0.7))
+                    .padding(10)
+                    .background(isShuffleOn ? Circle().fill(ink.opacity(0.15)) : Circle().fill(.clear))
             }
+            .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
+            .accessibilityLabel(isShuffleOn ? "Disable shuffle" : "Enable shuffle")
         }
         .padding(.vertical, 16)
     }
