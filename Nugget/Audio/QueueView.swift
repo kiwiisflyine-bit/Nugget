@@ -137,6 +137,7 @@ struct QueueView<ProgressSlider: View>: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .environment(\.colorScheme, activeColorScheme)
                 .scrollIndicators(.hidden)
                 .layoutPriority(1)
@@ -173,8 +174,7 @@ struct QueueView<ProgressSlider: View>: View {
                     .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
 
                     SecondaryActionsRow(
-                        showQueue: $showQueue,
-                        isRepeatOn: $isRepeatOn
+                        isShuffleOn: $isShuffleOn
                     )
                 }
                 .padding(.bottom, 16)
@@ -217,6 +217,7 @@ struct QueueView<ProgressSlider: View>: View {
                     isYouTubeLiked: likeStore.isYouTubeLiked(videoId: song.videoId),
                     isSpotifyLiked: likeStore.isSpotifyLiked(videoId: song.videoId),
                     isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                    activeColor: primaryForeground,
                     inactiveColor: primaryForeground
                 ) {
                     Task { await likeStore.toggle(song: song) }
@@ -313,6 +314,7 @@ struct QueueView<ProgressSlider: View>: View {
         } label: {
             QueueSongRow(
                 song: song,
+                fallbackArtist: isCurrent ? np.displayArtist : (np.isAlbumQueue ? np.displayArtist : ""),
                 isCurrent: isCurrent,
                 isPlayed: index < np.queueIndex,
                 primaryColor: primaryForeground,
@@ -383,11 +385,18 @@ struct QueueView<ProgressSlider: View>: View {
 
 struct QueueSongRow: View {
     let song: SongItem
+    var fallbackArtist: String = ""
     var isCurrent = false
     var isPlayed = false
     var primaryColor: Color = .white
     var secondaryColor: Color = Color.white.opacity(0.65)
     var mutedColor: Color = Color.white.opacity(0.45)
+
+    private var resolvedArtist: String {
+        let own = artistDisplayString(from: song.artists)
+        if !own.isEmpty { return own }
+        return fallbackArtist
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -404,7 +413,7 @@ struct QueueSongRow: View {
                     textColor: titleColor
                 )
 
-                let artistStr = song.artists.map(\.name).joined(separator: ", ")
+                let artistStr = resolvedArtist
                 if !artistStr.isEmpty {
                     Text(artistStr)
                         .font(.caption)
