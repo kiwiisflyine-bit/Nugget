@@ -288,3 +288,30 @@ struct AirPlayButton: UIViewRepresentable {
 
     func updateUIView(_ uiView: AVRoutePickerView, context: UIViewRepresentableContext<Self>) {}
 }
+
+// MARK: - AirPlayRouteButton
+struct AirPlayRouteButton: UIViewRepresentable {
+    var activeTintColor: UIColor? = nil
+    var tintColor: UIColor? = nil
+
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        if let tintColor {
+            picker.tintColor = tintColor
+        }
+        if let activeTintColor {
+            picker.activeTintColor = activeTintColor
+        }
+        picker.prioritizesVideoDevices = false
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        if let tintColor {
+            uiView.tintColor = tintColor
+        }
+        if let activeTintColor {
+            uiView.activeTintColor = activeTintColor
+        }
+    }
+}
