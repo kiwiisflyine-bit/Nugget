@@ -2,8 +2,6 @@
 //  PlayerComponents.swift
 //  Nugget
 //
-//
-//
 
 import SwiftUI
 import AVKit
