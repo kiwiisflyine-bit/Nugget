@@ -549,7 +549,7 @@ struct FullPlayerView: View {
 
                 let dx = value.translation.width
                 if dx < 0 {
-                    if nextQueueSong != nil {
+                    if np.hasNext {
                         artworkDragOffset = max(-pageWidth, dx)
                         if neighborArtworkImage == nil {
                             loadNeighborArtwork(for: nextQueueSong)
@@ -558,7 +558,7 @@ struct FullPlayerView: View {
                         artworkDragOffset = max(-24, dx * 0.2)
                     }
                 } else if dx > 0 {
-                    if prevQueueSong != nil {
+                    if np.hasPrevious {
                         artworkDragOffset = min(pageWidth, dx)
                         if neighborArtworkImage == nil {
                             loadNeighborArtwork(for: prevQueueSong)
@@ -580,10 +580,13 @@ struct FullPlayerView: View {
                     return
                 }
 
-                let dx = artworkDragOffset != 0 ? artworkDragOffset : value.translation.width
-                if dx <= -pageWidth * 0.32, nextQueueSong != nil {
+                let dx = value.translation.width
+                let predDx = value.predictedEndTranslation.width
+                let threshold = pageWidth * 0.28
+
+                if np.hasNext && (dx <= -threshold || predDx <= -120) {
                     commitSwipe(to: .next, pageWidth: pageWidth)
-                } else if dx >= pageWidth * 0.32, prevQueueSong != nil {
+                } else if np.hasPrevious && (dx >= threshold || predDx >= 120) {
                     commitSwipe(to: .previous, pageWidth: pageWidth)
                 } else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -596,18 +599,19 @@ struct FullPlayerView: View {
     private func commitSwipe(to direction: SwipeDirection, pageWidth: CGFloat) {
         isCommittingSwipe = true
         let target: CGFloat = direction == .next ? -pageWidth : pageWidth
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+        withAnimation(.easeInOut(duration: 0.18)) {
             artworkDragOffset = target
         }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 210_000_000)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.19) {
             switch direction {
             case .next:
                 np.playNext()
             case .previous:
                 np.playPrevious()
             }
-            withAnimation(nil) {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
                 artworkDragOffset = 0
                 neighborArtworkImage = nil
             }
