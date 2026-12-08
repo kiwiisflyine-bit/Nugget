@@ -21,6 +21,8 @@ struct FullPlayerView: View {
     @State private var isEditingSlider = false
     @State private var collapseOffset: CGFloat = 0
     @State private var queuePullOffset: CGFloat = 0
+    @State private var isDraggingCollapse = false
+    @State private var isDraggingQueuePull = false
     @State private var isPullingQueue = false
     @State private var subviewDismissOffset: CGFloat = 0
     @State private var isCanvasMode = false
@@ -401,10 +403,13 @@ struct FullPlayerView: View {
         .ignoresSafeArea()
         .offset(y: collapseOffset)
         .animation(
-            swipeAxis == .vertical ? nil : .easeInOut(duration: 0.24),
+            isDraggingCollapse ? nil : .easeInOut(duration: 0.24),
             value: collapseOffset
         )
-        .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
+        .animation(
+            isDraggingQueuePull ? nil : .easeInOut(duration: 0.24),
+            value: queuePullOffset
+        )
         .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
         .animation(.easeInOut(duration: 0.24), value: showQueue)
         .animation(.easeInOut(duration: 0.24), value: showLyrics)
@@ -415,6 +420,8 @@ struct FullPlayerView: View {
             showLyrics = false
             queuePullOffset = 0
             collapseOffset = 0
+            isDraggingCollapse = false
+            isDraggingQueuePull = false
             isPullingQueue = false
             subviewDismissOffset = 0
             prevArtwork = nil
@@ -441,6 +448,8 @@ struct FullPlayerView: View {
         .onChange(of: showQueue) { _, newValue in
             queuePullOffset = 0
             collapseOffset = 0
+            isDraggingCollapse = false
+            isDraggingQueuePull = false
             isPullingQueue = false
             subviewDismissOffset = 0
             if newValue {
@@ -448,6 +457,8 @@ struct FullPlayerView: View {
             }
         }
         .onChange(of: showLyrics) { _, _ in
+            isDraggingCollapse = false
+            isDraggingQueuePull = false
             isPullingQueue = false
             queuePullOffset = 0
             collapseOffset = 0
@@ -738,24 +749,22 @@ struct FullPlayerView: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
 
-                if swipeAxis == nil {
+                if !isDraggingCollapse && !isDraggingQueuePull {
                     guard abs(dy) > 12, abs(dy) > abs(dx) else { return }
                     let startedBelowSeekbar = value.startLocation.y >= seekbarSplitY
                     if dy < 0 && startedBelowSeekbar {
-                        swipeAxis = .vertical
+                        isDraggingQueuePull = true
                         isPullingQueue = true
                     } else if dy > 0 && !startedBelowSeekbar {
-                        swipeAxis = .vertical
+                        isDraggingCollapse = true
                         isPullingQueue = false
                     }
                 }
 
-                guard swipeAxis == .vertical else { return }
-
-                if isPullingQueue {
+                if isDraggingQueuePull {
                     queuePullOffset = max(-screenHeight * 0.28, min(0, (dy + 12) * 0.45))
                     collapseOffset = 0
-                } else {
+                } else if isDraggingCollapse {
                     collapseOffset = max(0, dy)
                     queuePullOffset = 0
                 }
@@ -763,33 +772,34 @@ struct FullPlayerView: View {
             .onEnded { value in
                 let dy = value.translation.height
                 let predDy = value.predictedEndTranslation.height
-                let wasPullingQueue = isPullingQueue
-                let wasVertical = swipeAxis == .vertical
+                let wasDraggingCollapse = isDraggingCollapse
+                let wasDraggingQueuePull = isDraggingQueuePull
 
-                defer {
-                    isPullingQueue = false
-                    queuePullOffset = 0
-                    collapseOffset = 0
-                    if swipeAxis == .vertical {
-                        swipeAxis = nil
-                    }
-                }
+                isDraggingCollapse = false
+                isDraggingQueuePull = false
+                isPullingQueue = false
+                queuePullOffset = 0
 
                 guard canUsePlayerVerticalGestures,
                       !isEditingSlider,
-                      !isCommittingSwipe,
-                      wasVertical else {
+                      !isCommittingSwipe else {
+                    collapseOffset = 0
                     return
                 }
 
-                if wasPullingQueue {
+                if wasDraggingQueuePull {
+                    collapseOffset = 0
                     if dy < -54 || predDy < -96 {
                         withAnimation(.easeInOut(duration: 0.24)) {
                             showQueue = true
                         }
                     }
-                } else if dy > 140 || predDy > 220 {
+                } else if wasDraggingCollapse && (dy > 140 || predDy > 220) {
                     onCollapse()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        collapseOffset = 0
+                    }
                 }
             }
     }
@@ -999,6 +1009,8 @@ struct FullPlayerView: View {
                 guard settings.artworkSwipeNavigation,
                       !isEditingSlider,
                       !isCommittingSwipe,
+                      !isDraggingCollapse,
+                      !isDraggingQueuePull,
                       swipeAxis != .vertical else {
                     return
                 }
@@ -1007,8 +1019,8 @@ struct FullPlayerView: View {
                     let absDx = abs(value.translation.width)
                     let absDy = abs(value.translation.height)
 
-                    if max(absDx, absDy) >= 10 {
-                        swipeAxis = absDx > absDy ? .horizontal : .vertical
+                    if max(absDx, absDy) >= 10, absDx > absDy {
+                        swipeAxis = .horizontal
                     }
                 }
 
@@ -1036,7 +1048,9 @@ struct FullPlayerView: View {
                 }
 
                 let lockedAxis = swipeAxis
-                swipeAxis = nil
+                if lockedAxis == .horizontal {
+                    swipeAxis = nil
+                }
 
                 guard settings.artworkSwipeNavigation,
                       lockedAxis == .horizontal else {
