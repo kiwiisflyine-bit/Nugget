@@ -24,7 +24,7 @@ struct ProgressBar: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
+            let width = max(geo.size.width, 1)
             let elapsedWidth = max(0, min(width, width * CGFloat(progress)))
 
             ZStack(alignment: .leading) {
@@ -36,8 +36,9 @@ struct ProgressBar: View {
                     .fill(ink.opacity(0.85))
                     .frame(width: elapsedWidth, height: 6)
             }
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
+            .highPriorityGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         onEditingChanged(true)
@@ -45,12 +46,15 @@ struct ProgressBar: View {
                         let percent = max(0, min(1, loc / width))
                         progress = Float(percent)
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
+                        let loc = value.location.x
+                        let percent = max(0, min(1, loc / width))
+                        progress = Float(percent)
                         onEditingChanged(false)
                     }
             )
         }
-        .frame(height: 12)
+        .frame(height: 24)
     }
 }
 
