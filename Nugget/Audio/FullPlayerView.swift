@@ -475,7 +475,7 @@ struct FullPlayerView: View {
         horizontalPadding: CGFloat,
         pageWidth: CGFloat
     ) -> some View {
-        return ZStack {
+        ZStack {
             CanvasVideoView(
                 videoId: np.videoId,
                 title: np.title,
@@ -506,14 +506,18 @@ struct FullPlayerView: View {
                     .init(
                         color: (activeColorScheme == .light
                             ? Color.white
-                            : Color.black).opacity(0.08),
+                            : Color.black).opacity(
+                                activeColorScheme == .light ? 0.04 : 0.08
+                            ),
                         location: 0.44
                     ),
                     .init(
                         color: (activeColorScheme == .light
                             ? Color.white
-                            : Color.black).opacity(0.76),
-                        location: 0.68
+                            : Color.black).opacity(
+                                activeColorScheme == .light ? 0.36 : 0.76
+                            ),
+                        location: activeColorScheme == .light ? 0.74 : 0.68
                     ),
                     .init(
                         color: activeColorScheme == .light
@@ -526,11 +530,20 @@ struct FullPlayerView: View {
                 endPoint: .bottom
             )
             .allowsHitTesting(false)
+
+            if hasActiveCanvasVideo && (showQueue || showLyrics) {
+                (activeColorScheme == .light
+                    ? Color.white.opacity(0.18)
+                    : Color.black.opacity(0.28))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: artworkDragOffset)
         .contentShape(Rectangle())
-        .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
+        .simultaneousGesture(artworkSwipeGesture(pageWidth: pageWidth))
     }
 
     private func canvasControlsOverlay(
@@ -599,12 +612,12 @@ struct FullPlayerView: View {
                         isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                         activeColor: primaryForeground,
                         inactiveColor: primaryForeground,
-                        fontSize: 26
+                        fontSize: 32
                     ) {
                         guard let song = np.currentSong else { return }
                         Task { await likeStore.toggle(song: song) }
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: 48, height: 52)
                 }
             }
             .padding(.horizontal, canvasEdgeInset)
@@ -650,6 +663,29 @@ struct FullPlayerView: View {
 
             AirPlayRouteButton()
                 .frame(width: 40, height: 40)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    np.isShuffleOn.toggle()
+                    if np.isShuffleOn {
+                        np.shuffleQueue()
+                    } else {
+                        np.disableShuffle()
+                    }
+                }
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(
+                        np.isShuffleOn ? primaryForeground : secondaryForeground
+                    )
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                np.isShuffleOn ? "Disable shuffle" : "Enable shuffle"
+            )
 
             Button {
                 withAnimation(.easeInOut(duration: 0.24)) {
@@ -919,6 +955,7 @@ struct FullPlayerView: View {
         DragGesture(minimumDistance: 8, coordinateSpace: .local)
             .onChanged { value in
                 guard settings.artworkSwipeNavigation,
+                      !isEditingSlider,
                       !isCommittingSwipe,
                       swipeAxis != .vertical else {
                     return
@@ -949,6 +986,12 @@ struct FullPlayerView: View {
             }
             .onEnded { value in
                 guard !isCommittingSwipe else { return }
+
+                if isEditingSlider {
+                    artworkDragOffset = 0
+                    swipeAxis = nil
+                    return
+                }
 
                 let lockedAxis = swipeAxis
                 swipeAxis = nil
@@ -1095,7 +1138,7 @@ struct FullPlayerView: View {
                 isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                 activeColor: primaryForeground,
                 inactiveColor: primaryForeground,
-                fontSize: 26
+                fontSize: 32
             ) {
                 guard let song = np.currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
