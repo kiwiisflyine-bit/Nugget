@@ -39,9 +39,8 @@ struct FullPlayerView: View {
     @State private var artworkDragOffset: CGFloat = 0
     @State private var swipeAxis: SwipeAxis?
     @State private var isCommittingSwipe = false
-    @State private var neighborArtworkImage: UIImage?
-    @State private var loadedNeighborVideoId: String?
-    @State private var transitionArtworkFallback: UIImage?
+    @State private var prevArtwork: UIImage?
+    @State private var nextArtwork: UIImage?
     @State private var canvasDominantColors: [Color]?
 
     private enum SwipeAxis {
@@ -184,18 +183,6 @@ struct FullPlayerView: View {
         }
     }
 
-    private var displayedCurrentArtwork: UIImage? {
-        np.thumbnailUIImage ?? transitionArtworkFallback
-    }
-
-    private var artworkAspectRatio: CGFloat {
-        guard let uiImage = displayedCurrentArtwork, uiImage.size.height > 0 else {
-            return 1
-        }
-        let ratio = uiImage.size.width / uiImage.size.height
-        return max(0.75, min(1.78, ratio))
-    }
-
     private var canPullUpToQueue: Bool {
         !showLyrics && !(np.isVideoMode && np.hasVideo) && !showQueue
     }
@@ -205,7 +192,8 @@ struct FullPlayerView: View {
             GeometryReader { geometry in
                 let horizontalPadding: CGFloat = geometry.size.width < 375 ? 24 : 32
                 let isCompact = geometry.size.height < 700
-                let maxCardHeight = min(
+                let cardSide = min(
+                    geometry.size.width - horizontalPadding * 2,
                     geometry.size.height * (isCompact ? 0.35 : 0.41),
                     368
                 )
@@ -254,7 +242,7 @@ struct FullPlayerView: View {
                             Spacer(minLength: isCompact ? 1 : 4)
 
                             artworkPager(
-                                maxHeight: maxCardHeight,
+                                cardSide: cardSide,
                                 horizontalPadding: horizontalPadding,
                                 pageWidth: geometry.size.width
                             )
@@ -326,25 +314,17 @@ struct FullPlayerView: View {
             showQueue = false
             queuePullOffset = 0
             subviewDismissOffset = 0
-            loadedNeighborVideoId = nil
-            neighborArtworkImage = nil
+            refreshNeighborArtworks()
             np.preloadNeighborArtwork()
             preloadLyrics()
         }
-        .onChange(of: np.thumbnailUIImage) { _, newImage in
-            if newImage != nil {
-                transitionArtworkFallback = nil
-            }
-        }
         .onChange(of: np.queueSongs.count) { _, _ in
-            loadedNeighborVideoId = nil
-            neighborArtworkImage = nil
+            refreshNeighborArtworks()
             np.preloadNeighborArtwork()
             preloadLyrics()
         }
         .onChange(of: np.queueIndex) { _, _ in
-            loadedNeighborVideoId = nil
-            neighborArtworkImage = nil
+            refreshNeighborArtworks()
             np.preloadNeighborArtwork()
         }
         .onChange(of: showQueue) { _, newValue in
@@ -355,7 +335,10 @@ struct FullPlayerView: View {
         .onChange(of: showLyrics) { _, _ in
             subviewDismissOffset = 0
         }
-        .task { np.preloadNeighborArtwork() }
+        .task {
+            refreshNeighborArtworks()
+            np.preloadNeighborArtwork()
+        }
         .task(id: np.videoId) { preloadLyrics() }
         .sheet(isPresented: $showSongMenu) {
             if let song = np.currentSong {
@@ -520,17 +503,8 @@ struct FullPlayerView: View {
         return np.queueSongs[idx]
     }
 
-    private func ensureNeighborArtwork(for song: SongItem?) {
-        guard let song else {
-            loadedNeighborVideoId = nil
-            neighborArtworkImage = nil
-            return
-        }
-
-        if loadedNeighborVideoId == song.videoId, neighborArtworkImage != nil {
-            return
-        }
-
+    private func artworkURL(for song: SongItem?) -> URL? {
+        guard let song else { return nil }
         let targetString: String? = {
             if let thumb = song.thumbnailUrl, !thumb.isEmpty {
                 return ArtworkURLs.highRes(thumb) ?? thumb
@@ -539,32 +513,43 @@ struct FullPlayerView: View {
                 ? nil
                 : NowPlaying.artworkURL(for: song.videoId)
         }()
+        guard let targetString else { return nil }
+        return URL(string: targetString)
+    }
 
-        guard let targetString, let url = URL(string: targetString) else {
-            return
-        }
+    private func refreshNeighborArtworks() {
+        let prevSong = prevQueueSong
+        let nextSong = nextQueueSong
 
-        if let cached = ArtworkLoader.cachedImage(for: url) {
-            loadedNeighborVideoId = song.videoId
-            neighborArtworkImage = cached
-            return
-        }
-
-        let targetVideoId = song.videoId
-        Task {
-            if let image = try? await ArtworkLoader.image(for: url) {
-                await MainActor.run {
-                    if neighborSongStillMatches(targetVideoId) {
-                        loadedNeighborVideoId = targetVideoId
-                        neighborArtworkImage = image
+        if let prevURL = artworkURL(for: prevSong) {
+            prevArtwork = ArtworkLoader.cachedImage(for: prevURL)
+            if prevArtwork == nil {
+                let targetId = prevSong?.videoId
+                Task {
+                    if let img = try? await ArtworkLoader.image(for: prevURL),
+                       prevQueueSong?.videoId == targetId {
+                        await MainActor.run { prevArtwork = img }
                     }
                 }
             }
+        } else {
+            prevArtwork = nil
         }
-    }
 
-    private func neighborSongStillMatches(_ videoId: String) -> Bool {
-        nextQueueSong?.videoId == videoId || prevQueueSong?.videoId == videoId
+        if let nextURL = artworkURL(for: nextSong) {
+            nextArtwork = ArtworkLoader.cachedImage(for: nextURL)
+            if nextArtwork == nil {
+                let targetId = nextSong?.videoId
+                Task {
+                    if let img = try? await ArtworkLoader.image(for: nextURL),
+                       nextQueueSong?.videoId == targetId {
+                        await MainActor.run { nextArtwork = img }
+                    }
+                }
+            }
+        } else {
+            nextArtwork = nil
+        }
     }
 
     private func artworkSwipeGesture(pageWidth: CGFloat) -> some Gesture {
@@ -577,7 +562,6 @@ struct FullPlayerView: View {
                 if swipeAxis == nil {
                     let absDx = abs(value.translation.width)
                     let absDy = abs(value.translation.height)
-
                     if max(absDx, absDy) >= 10 {
                         swipeAxis = absDx > absDy ? .horizontal : .vertical
                     }
@@ -586,21 +570,14 @@ struct FullPlayerView: View {
                 guard swipeAxis == .horizontal else { return }
 
                 let dx = value.translation.width
-
                 if dx < 0 {
-                    if np.hasNext {
-                        artworkDragOffset = max(-pageWidth, dx)
-                        ensureNeighborArtwork(for: nextQueueSong)
-                    } else {
-                        artworkDragOffset = max(-24, dx * 0.2)
-                    }
+                    artworkDragOffset = np.hasNext
+                        ? max(-pageWidth, dx)
+                        : max(-24, dx * 0.2)
                 } else if dx > 0 {
-                    if np.hasPrevious {
-                        artworkDragOffset = min(pageWidth, dx)
-                        ensureNeighborArtwork(for: prevQueueSong)
-                    } else {
-                        artworkDragOffset = min(24, dx * 0.2)
-                    }
+                    artworkDragOffset = np.hasPrevious
+                        ? min(pageWidth, dx)
+                        : min(24, dx * 0.2)
                 }
             }
             .onEnded { value in
@@ -609,21 +586,20 @@ struct FullPlayerView: View {
                 let lockedAxis = swipeAxis
                 swipeAxis = nil
 
-                guard settings.artworkSwipeNavigation,
-                      lockedAxis == .horizontal else {
+                guard settings.artworkSwipeNavigation, lockedAxis == .horizontal else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                         artworkDragOffset = 0
                     }
                     return
                 }
 
-                let dx = artworkDragOffset != 0 ? artworkDragOffset : value.translation.width
+                let dx = value.translation.width
                 let predDx = value.predictedEndTranslation.width
-                let halfReleaseThreshold = pageWidth * 0.45
+                let threshold = pageWidth * 0.45
 
-                if np.hasNext && (dx <= -halfReleaseThreshold || predDx <= -pageWidth * 0.55) {
+                if np.hasNext && (dx <= -threshold || predDx <= -pageWidth * 0.55) {
                     commitSwipe(to: .next, pageWidth: pageWidth)
-                } else if np.hasPrevious && (dx >= halfReleaseThreshold || predDx >= pageWidth * 0.55) {
+                } else if np.hasPrevious && (dx >= threshold || predDx >= pageWidth * 0.55) {
                     commitSwipe(to: .previous, pageWidth: pageWidth)
                 } else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -634,40 +610,27 @@ struct FullPlayerView: View {
     }
 
     private func commitSwipe(to direction: SwipeDirection, pageWidth: CGFloat) {
-        guard !isCommittingSwipe else { return }
-
         isCommittingSwipe = true
         let target: CGFloat = direction == .next ? -pageWidth : pageWidth
-        let incomingFallback = neighborArtworkImage ?? np.thumbnailUIImage
 
-        withAnimation(.easeInOut(duration: 0.22)) {
+        withAnimation(.easeOut(duration: 0.2)) {
             artworkDragOffset = target
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.21) {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-
-            withTransaction(transaction) {
-                if let incomingFallback {
-                    transitionArtworkFallback = incomingFallback
-                }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
                 artworkDragOffset = 0
+                swipeAxis = nil
             }
-
             switch direction {
             case .next:
                 np.playNext()
             case .previous:
                 np.playPrevious()
             }
-
-            DispatchQueue.main.async {
-                loadedNeighborVideoId = nil
-                neighborArtworkImage = nil
-                swipeAxis = nil
-                isCommittingSwipe = false
-            }
+            isCommittingSwipe = false
         }
     }
 
@@ -681,14 +644,11 @@ struct FullPlayerView: View {
 
                 let absDx = abs(value.translation.width)
                 let absDy = abs(value.translation.height)
-
                 if swipeAxis == nil && max(absDx, absDy) >= 12 {
                     swipeAxis = absDx > absDy ? .horizontal : .vertical
                 }
 
-                guard swipeAxis == .vertical,
-                      value.translation.height > 0 else { return }
-
+                guard swipeAxis == .vertical, value.translation.height > 0 else { return }
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
@@ -807,7 +767,7 @@ struct FullPlayerView: View {
         ZStack {
             VideoPlayerView()
             if !np.isVideoReady {
-                artworkImage(displayedCurrentArtwork)
+                artworkImage(np.thumbnailUIImage)
                     .transition(.opacity)
             }
         }
@@ -819,17 +779,18 @@ struct FullPlayerView: View {
     }
 
     private func artworkPager(
-        maxHeight: CGFloat,
+        cardSide: CGFloat,
         horizontalPadding: CGFloat,
         pageWidth: CGFloat
     ) -> some View {
-        let cardHeight = maxHeight
+        let slotHeight = cardSide + 40
 
         return ZStack(alignment: .center) {
             if prevQueueSong != nil {
                 artworkPageSlot(
-                    image: neighborArtworkImage,
-                    maxHeight: cardHeight,
+                    image: prevArtwork,
+                    cardSide: cardSide,
+                    slotHeight: slotHeight,
                     horizontalPadding: horizontalPadding,
                     pageWidth: pageWidth
                 )
@@ -837,8 +798,9 @@ struct FullPlayerView: View {
             }
 
             artworkPageSlot(
-                image: displayedCurrentArtwork,
-                maxHeight: cardHeight,
+                image: np.thumbnailUIImage,
+                cardSide: cardSide,
+                slotHeight: slotHeight,
                 horizontalPadding: horizontalPadding,
                 pageWidth: pageWidth,
                 includesCanvas: true
@@ -846,17 +808,18 @@ struct FullPlayerView: View {
 
             if nextQueueSong != nil {
                 artworkPageSlot(
-                    image: neighborArtworkImage,
-                    maxHeight: cardHeight,
+                    image: nextArtwork,
+                    cardSide: cardSide,
+                    slotHeight: slotHeight,
                     horizontalPadding: horizontalPadding,
                     pageWidth: pageWidth
                 )
                 .offset(x: pageWidth)
             }
         }
-        .frame(width: pageWidth, height: cardHeight + 36, alignment: .center)
+        .frame(width: pageWidth, height: slotHeight, alignment: .center)
         .offset(x: artworkDragOffset)
-        .frame(width: pageWidth, height: cardHeight + 36, alignment: .center)
+        .frame(width: pageWidth, height: slotHeight, alignment: .center)
         .clipped()
         .contentShape(Rectangle())
         .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
@@ -869,7 +832,8 @@ struct FullPlayerView: View {
 
     private func artworkPageSlot(
         image: UIImage?,
-        maxHeight: CGFloat,
+        cardSide: CGFloat,
+        slotHeight: CGFloat,
         horizontalPadding: CGFloat,
         pageWidth: CGFloat,
         includesCanvas: Bool = false
@@ -890,29 +854,30 @@ struct FullPlayerView: View {
                 )
             }
         }
-        .aspectRatio(artworkAspectRatio, contentMode: .fit)
-        .frame(maxHeight: maxHeight)
+        .frame(width: cardSide, height: cardSide)
         .clipShape(shape)
-        .shadow(
-            color: Color.black.opacity(activeColorScheme == .light ? 0.14 : 0.34),
-            radius: 26,
-            x: 0,
-            y: 10
-        )
+        .background {
+            shape
+                .fill(Color.black.opacity(0.01))
+                .shadow(
+                    color: Color.black.opacity(activeColorScheme == .light ? 0.14 : 0.34),
+                    radius: 24,
+                    x: 0,
+                    y: 12
+                )
+        }
         .scaleEffect(np.isPlaying ? 1.0 : 0.78)
         .animation(.easeInOut(duration: 0.14), value: np.isPlaying)
         .padding(.horizontal, horizontalPadding)
-        .frame(width: pageWidth, height: maxHeight + 36, alignment: .center)
+        .frame(width: pageWidth, height: slotHeight, alignment: .center)
     }
 
     private func artworkImage(_ uiImage: UIImage?) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-
-        return Group {
+        Group {
             if let uiImage {
                 Image(uiImage: uiImage)
                     .resizable()
-                    .scaledToFit()
+                    .scaledToFill()
             } else {
                 Rectangle()
                     .fill(primaryForeground.opacity(0.1))
@@ -923,7 +888,6 @@ struct FullPlayerView: View {
                     }
             }
         }
-        .clipShape(shape)
     }
 
     private func progressSlider(horizontalPadding: CGFloat) -> some View {
