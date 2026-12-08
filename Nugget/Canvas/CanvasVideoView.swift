@@ -21,34 +21,41 @@ struct CanvasVideoView: View {
     @State private var revealed = false
 
     var body: some View {
-        ZStack {
-            Color.clear
-                .task(id: "\(videoId ?? "")-\(enabled)") {
-                    onDominantColorsChange(nil)
-                    await resolve()
-                }
-
-            if let activeURL = clipURL {
-                CanvasLooperView(
-                    url: activeURL,
-                    isPlaying: isPlaying,
-                    onFirstFrame: {
-                        withAnimation(.easeInOut(duration: 0.45)) {
-                            revealed = true
-                        }
-                    },
-                    onPlaybackFailed: {
-                        handlePlaybackFailed()
+        GeometryReader { geo in
+            ZStack {
+                Color.clear
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .task(id: "\(videoId ?? "")-\(enabled)") {
+                        onDominantColorsChange(nil)
+                        await resolve()
                     }
-                )
-                .opacity(revealed ? 1 : 0)
-                .task(id: activeURL) {
-                    let colors = await dominantColors(from: activeURL)
-                    guard !Task.isCancelled else { return }
-                    onDominantColorsChange(colors)
+
+                if let activeURL = clipURL {
+                    CanvasLooperView(
+                        url: activeURL,
+                        isPlaying: isPlaying,
+                        onFirstFrame: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                revealed = true
+                            }
+                        },
+                        onPlaybackFailed: {
+                            handlePlaybackFailed()
+                        }
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .opacity(revealed ? 1 : 0)
+                    .task(id: activeURL) {
+                        let colors = await dominantColors(from: activeURL)
+                        guard !Task.isCancelled else { return }
+                        onDominantColorsChange(colors)
+                    }
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        .ignoresSafeArea()
     }
 
     private func handlePlaybackFailed() {
