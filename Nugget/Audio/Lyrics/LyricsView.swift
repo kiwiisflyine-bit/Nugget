@@ -2,7 +2,6 @@
 //  LyricsView.swift
 //  Nugget
 //
-//  
 //
 
 import SwiftUI
@@ -22,7 +21,6 @@ struct LyricsView<ProgressSlider: View>: View {
     @State private var lines: [LyricLine] = []
     @State private var activeIndex: Int = 0
     @State private var displayTime: TimeInterval = 0
-    @State private var showSongMenu = false
     @State private var instrumentalGaps: [InstrumentalGap] = []
     @State private var romanizedLines: [String?] = []
 
@@ -92,9 +90,6 @@ struct LyricsView<ProgressSlider: View>: View {
         .environment(\.colorScheme, activeColorScheme)
         .ignoresSafeArea(edges: .bottom)
         .simultaneousGesture(swipeBackGesture)
-        .sheet(isPresented: $showSongMenu) {
-            LyricsMenuSheet()
-        }
         .task(id: np.videoId) { await loadLyrics() }
         .onChange(of: np.currentTime) { _, _ in updateActiveLine() }
         .onChange(of: settings.lyricsOffsetSeconds) { _, _ in updateActiveLine() }
@@ -264,7 +259,7 @@ struct LyricsView<ProgressSlider: View>: View {
         }
     }
 
-    // MARK: - Distance-based Opacity & Scale (Metrolist-style)
+    // MARK: - Distance-based Opacity & Scale
 
     private func opacityForDistance(_ distance: Int) -> Double {
         switch distance {
@@ -283,7 +278,7 @@ struct LyricsView<ProgressSlider: View>: View {
         }
     }
 
-    // MARK: - Interval Indicator (instrumental gaps)
+    // MARK: - Interval Indicator
 
     private func lyricsLineRow(index: Int, line: LyricLine) -> some View {
         let gap = instrumentalGaps.last(where: { $0.afterIndex == index })
@@ -426,7 +421,8 @@ struct LyricsView<ProgressSlider: View>: View {
                 title: np.title,
                 artist: np.displayArtist,
                 titleColor: primaryForeground,
-                artistColor: secondaryForeground
+                artistColor: secondaryForeground,
+                showsBadge: false
             )
 
             Spacer()
@@ -437,17 +433,12 @@ struct LyricsView<ProgressSlider: View>: View {
                 isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                 activeColor: primaryForeground,
                 inactiveColor: primaryForeground,
-                fontSize: 22
+                fontSize: 32
             ) {
                 guard let song = currentSong else { return }
                 Task { await likeStore.toggle(song: song) }
             }
-
-            if np.queueSongs.indices.contains(np.queueIndex) {
-                PlayerOptionsButton(color: secondaryForeground) {
-                    showSongMenu = true
-                }
-            }
+            .frame(width: 48, height: 48)
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
