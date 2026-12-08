@@ -2,8 +2,6 @@
 //  CanvasVideoView.swift
 //  Nugget
 //
-//  
-//
 
 import AVFoundation
 import SwiftUI
@@ -35,7 +33,7 @@ struct CanvasVideoView: View {
                     url: clipURL,
                     isPlaying: isPlaying,
                     onFirstFrame: {
-                        withAnimation(.easeInOut(duration: 0.6)) {
+                        withAnimation(.easeInOut(duration: 0.45)) {
                             revealed = true
                         }
                     }
@@ -72,11 +70,16 @@ struct CanvasVideoView: View {
             album: album
         ) else {
             guard !Task.isCancelled else { return }
-            onCanvasResolved?(false)
+            if clipURL == nil {
+                onCanvasResolved?(false)
+            }
             return
         }
 
         guard !Task.isCancelled else { return }
+        if clipURL != clip.url {
+            revealed = false
+        }
         clipURL = clip.url
         onCanvasResolved?(true)
     }
@@ -136,6 +139,8 @@ final class CanvasPlayerPreloader {
 
     func player(for url: URL) -> AVQueuePlayer {
         if preparedURL == url, let preparedPlayer {
+            preparedPlayer.isMuted = true
+            preparedPlayer.actionAtItemEnd = .advance
             return preparedPlayer
         }
 
@@ -146,6 +151,7 @@ final class CanvasPlayerPreloader {
 
         let player = AVQueuePlayer()
         player.isMuted = true
+        player.actionAtItemEnd = .advance
         player.allowsExternalPlayback = false
         player.audiovisualBackgroundPlaybackPolicy = .pauses
         player.preventsDisplaySleepDuringVideoPlayback = false
