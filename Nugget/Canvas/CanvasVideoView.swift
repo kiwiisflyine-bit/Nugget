@@ -60,16 +60,14 @@ struct CanvasVideoView: View {
     private func resolve() async {
         revealed = false
         clipURL = nil
+        onCanvasResolved?(false)
 
         guard enabled, let videoId else {
-            onCanvasResolved?(false)
             return
         }
 
-        var hadCachedClip = false
         if let cached = await CanvasRepository.shared.cachedClip(videoId: videoId) {
             guard !Task.isCancelled else { return }
-            hadCachedClip = true
             clipURL = cached.url
             onCanvasResolved?(true)
         }
@@ -81,9 +79,6 @@ struct CanvasVideoView: View {
             album: album
         ) else {
             guard !Task.isCancelled else { return }
-            if !hadCachedClip {
-                onCanvasResolved?(false)
-            }
             return
         }
 
