@@ -28,9 +28,9 @@ struct CanvasVideoView: View {
                     await resolve()
                 }
 
-            if let clipURL {
+            if let activeURL = clipURL {
                 CanvasLooperView(
-                    url: clipURL,
+                    url: activeURL,
                     isPlaying: isPlaying,
                     onFirstFrame: {
                         withAnimation(.easeInOut(duration: 0.45)) {
@@ -38,19 +38,23 @@ struct CanvasVideoView: View {
                         }
                     },
                     onPlaybackFailed: {
-                        revealed = false
-                        clipURL = nil
-                        onCanvasResolved?(false)
+                        handlePlaybackFailed()
                     }
                 )
                 .opacity(revealed ? 1 : 0)
-                .task(id: clipURL) {
-                    let colors = await dominantColors(from: clipURL)
+                .task(id: activeURL) {
+                    let colors = await dominantColors(from: activeURL)
                     guard !Task.isCancelled else { return }
                     onDominantColorsChange(colors)
                 }
             }
         }
+    }
+
+    private func handlePlaybackFailed() {
+        revealed = false
+        clipURL = nil
+        onCanvasResolved?(false)
     }
 
     private func resolve() async {
