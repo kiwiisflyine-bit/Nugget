@@ -337,7 +337,7 @@ struct FullPlayerView: View {
 
                             Spacer(minLength: isCompact ? 8 : 14)
 
-                            titleAndActionsRow(showSmallArtwork: false)
+                            titleAndActionsRow
                                 .padding(.horizontal, horizontalPadding)
                                 .padding(.bottom, isCompact ? 8 : 12)
 
@@ -378,14 +378,6 @@ struct FullPlayerView: View {
                         maxHeight: .infinity,
                         alignment: .top
                     )
-                    .allowsHitTesting(!showsCanvasScreen)
-                    .overlay(alignment: .top) {
-                        if showsCanvasScreen {
-                            topBar(horizontalPadding: horizontalPadding)
-                                .padding(.top, 56)
-                                .padding(.bottom, 4)
-                        }
-                    }
                     .offset(y: queuePullOffset)
                     .overlay(alignment: .bottom) {
                         if canPullUpToQueue {
@@ -483,7 +475,7 @@ struct FullPlayerView: View {
         horizontalPadding: CGFloat,
         pageWidth: CGFloat
     ) -> some View {
-        let fallbackSide = min(cardSide * 1.12, pageWidth - horizontalPadding * 1.5)
+        let fallbackSide = min(cardSide * 1.15, pageWidth - horizontalPadding * 1.4)
         let fallbackShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return ZStack {
@@ -516,7 +508,7 @@ struct FullPlayerView: View {
                         x: 0,
                         y: 14
                     )
-                    .offset(y: -48)
+                    .offset(y: -52)
                     .allowsHitTesting(false)
             }
 
@@ -583,7 +575,7 @@ struct FullPlayerView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Exit Spotify Canvas to artwork view")
+                    .accessibilityLabel("Show big thumbnail instead of Spotify Canvas")
 
                     PlayerTitleBlock(
                         title: np.title,
@@ -607,7 +599,7 @@ struct FullPlayerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .center, spacing: 12) {
                     verticalSecondaryActionsColumn
 
                     PlayerLikeButton(
@@ -650,17 +642,41 @@ struct FullPlayerView: View {
     }
 
     private var verticalSecondaryActionsColumn: some View {
-        SecondaryActionsRow(
-            showLyrics: $showLyrics,
-            isShuffleOn: $np.isShuffleOn
-        )
-        .labelStyle(.iconOnly)
+        VStack(spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    showLyrics.toggle()
+                }
+            } label: {
+                Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(showLyrics ? primaryForeground : secondaryForeground)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Lyrics")
+
+            AirPlayRouteButton()
+                .frame(width: 40, height: 40)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.24)) {
+                    showQueue = true
+                }
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(secondaryForeground)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Queue")
+        }
         .foregroundStyle(secondaryForeground)
         .tint(primaryForeground)
         .environment(\.colorScheme, activeColorScheme)
-        .fixedSize(horizontal: true, vertical: false)
-        .rotationEffect(.degrees(-90))
-        .frame(width: 44, height: 132)
     }
 
     private func bottomQueuePullZone(screenHeight: CGFloat) -> some View {
@@ -1058,34 +1074,8 @@ struct FullPlayerView: View {
         }
     }
 
-    private func titleAndActionsRow(showSmallArtwork: Bool) -> some View {
+    private var titleAndActionsRow: some View {
         HStack(alignment: .center, spacing: 14) {
-            if showSmallArtwork {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        isCanvasMode = false
-                    }
-                } label: {
-                    artworkImage(currentTrackArtwork)
-                        .frame(width: 48, height: 48)
-                        .clipShape(
-                            RoundedRectangle(
-                                cornerRadius: 8,
-                                style: .continuous
-                            )
-                        )
-                        .shadow(
-                            color: .black.opacity(
-                                activeColorScheme == .light ? 0.12 : 0.28
-                            ),
-                            radius: 5,
-                            y: 2
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show artwork instead of Spotify Canvas")
-            }
-
             PlayerTitleBlock(
                 title: np.title,
                 artist: np.displayArtist,
