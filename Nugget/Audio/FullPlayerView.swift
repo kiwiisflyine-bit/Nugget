@@ -157,6 +157,12 @@ struct FullPlayerView: View {
             : Color.white.opacity(0.45)
     }
 
+    private var canvasSecondaryShadowColor: Color {
+        activeColorScheme == .light
+            ? Color.white.opacity(0.75)
+            : Color.black.opacity(0.28)
+    }
+
     private var accentSeedColor: Color {
         (canvasDominantColors ?? np.dominantColors).first
             ?? Color(red: 0.22, green: 0.22, blue: 0.28)
@@ -533,7 +539,7 @@ struct FullPlayerView: View {
             )
             .allowsHitTesting(false)
 
-            if hasActiveCanvasVideo && (showQueue || showLyrics) {
+            if showQueue || showLyrics {
                 (activeColorScheme == .light
                     ? Color.white.opacity(0.85)
                     : Color.black.opacity(0.78))
@@ -705,6 +711,7 @@ struct FullPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Queue")
         }
+        .shadow(color: canvasSecondaryShadowColor, radius: 6, x: 0, y: 2)
         .foregroundStyle(secondaryForeground)
         .tint(primaryForeground)
         .environment(\.colorScheme, activeColorScheme)
