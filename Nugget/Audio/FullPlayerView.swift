@@ -399,10 +399,10 @@ struct FullPlayerView: View {
                 }
                 .contentShape(Rectangle())
                 .simultaneousGesture(
-                    canPullUpToQueue ? queuePullDrag(screenHeight: geometry.size.height) : nil
+                    queuePullDrag(screenHeight: geometry.size.height)
                 )
                 .simultaneousGesture(
-                    canCollapseDown ? collapseDrag(screenHeight: geometry.size.height) : nil
+                    collapseDrag(screenHeight: geometry.size.height)
                 )
             }
         }
@@ -736,7 +736,7 @@ struct FullPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Queue")
         }
-        .shadow(color: canvasSecondaryShadowColor, radius: 6, x: 0, y: 2)
+        .shadow(color: canvasSecondaryShadowColor, radius: 6, x: 2, y: 2)
         .foregroundStyle(secondaryForeground)
         .tint(primaryForeground)
         .environment(\.colorScheme, activeColorScheme)
@@ -815,15 +815,16 @@ struct FullPlayerView: View {
                     swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
                 }
 
-                guard swipeAxis == .vertical,
-                      dy > 0 else {
-                    isCollapsingPlayer = false
-                    collapseOffset = 0
+                guard swipeAxis == .vertical else {
                     return
                 }
 
-                isCollapsingPlayer = true
-                collapseOffset = min(screenHeight * 0.85, dy)
+                if dy > 0 {
+                    isCollapsingPlayer = true
+                    collapseOffset = min(screenHeight * 0.85, dy)
+                } else if !isCollapsingPlayer {
+                    collapseOffset = 0
+                }
             }
             .onEnded { value in
                 let shouldCollapse = canCollapseDown &&
@@ -834,14 +835,18 @@ struct FullPlayerView: View {
                      value.predictedEndTranslation.height > 220)
 
                 isCollapsingPlayer = false
-                collapseOffset = 0
                 if swipeAxis == .vertical {
                     swipeAxis = nil
                 }
 
                 if shouldCollapse {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                        collapseOffset = 0
                         onCollapse()
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                        collapseOffset = 0
                     }
                 }
             }
@@ -1475,3 +1480,4 @@ private extension Color {
         return Color(red: Double(r), green: Double(g), blue: Double(b))
     }
 }
+``
