@@ -90,7 +90,13 @@ enum SpotifyCanvas {
         guard let token = await CanvasSpotifyToken.shared.accessToken() else { return nil }
 
         let cleanedTitle = CanvasText.cleanedTrack(title)
-        let candidates = candidateTracks(title: title, cleanedTitle: cleanedTitle, artist: artist, album: album, token: token)
+        let candidates = await candidateTracks(
+            title: title,
+            cleanedTitle: cleanedTitle,
+            artist: artist,
+            album: album,
+            token: token
+        )
 
         for hit in candidates {
             if let url = await fetchCanvasUrl(trackUri: hit.uri, token: token) {
