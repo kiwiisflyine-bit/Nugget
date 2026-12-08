@@ -183,6 +183,17 @@ struct FullPlayerView: View {
         }
     }
 
+    private var currentTrackArtwork: UIImage? {
+        if let current = np.thumbnailUIImage {
+            return current
+        }
+        if let url = artworkURL(for: np.currentSong),
+           let cached = ArtworkLoader.cachedImage(for: url) {
+            return cached
+        }
+        return nil
+    }
+
     private var canPullUpToQueue: Bool {
         !showLyrics && !(np.isVideoMode && np.hasVideo) && !showQueue
     }
@@ -314,6 +325,8 @@ struct FullPlayerView: View {
             showQueue = false
             queuePullOffset = 0
             subviewDismissOffset = 0
+            prevArtwork = nil
+            nextArtwork = nil
             refreshNeighborArtworks()
             np.preloadNeighborArtwork()
             preloadLyrics()
@@ -767,7 +780,7 @@ struct FullPlayerView: View {
         ZStack {
             VideoPlayerView()
             if !np.isVideoReady {
-                artworkImage(np.thumbnailUIImage)
+                artworkImage(currentTrackArtwork)
                     .transition(.opacity)
             }
         }
@@ -798,13 +811,14 @@ struct FullPlayerView: View {
             }
 
             artworkPageSlot(
-                image: np.thumbnailUIImage,
+                image: currentTrackArtwork,
                 cardSide: cardSide,
                 slotHeight: slotHeight,
                 horizontalPadding: horizontalPadding,
                 pageWidth: pageWidth,
                 includesCanvas: true
             )
+            .id(np.videoId ?? "empty-artwork")
 
             if nextQueueSong != nil {
                 artworkPageSlot(
