@@ -17,6 +17,7 @@ struct CanvasVideoView: View {
     let isPlaying: Bool
     let enabled: Bool
     let onDominantColorsChange: ([Color]?) -> Void
+    let onCanvasResolved: ((Bool) -> Void)?
 
     @State private var clipURL: URL?
     @State private var revealed = false
@@ -28,10 +29,17 @@ struct CanvasVideoView: View {
                     onDominantColorsChange(nil)
                     await resolve()
                 }
+
             if let clipURL {
-                CanvasLooperView(url: clipURL, isPlaying: isPlaying, onFirstFrame: {
-                    withAnimation(.easeInOut(duration: 0.6)) { revealed = true }
-                })
+                CanvasLooperView(
+                    url: clipURL,
+                    isPlaying: isPlaying,
+                    onFirstFrame: {
+                        withAnimation(.easeInOut(duration: 0.6)) {
+                            revealed = true
+                        }
+                    }
+                )
                 .opacity(revealed ? 1 : 0)
                 .task(id: clipURL) {
                     let colors = await dominantColors(from: clipURL)
@@ -45,25 +53,42 @@ struct CanvasVideoView: View {
     private func resolve() async {
         revealed = false
         clipURL = nil
-        guard enabled, let videoId else { return }
+
+        guard enabled, let videoId else {
+            onCanvasResolved?(false)
+            return
+        }
+
         if let cached = await CanvasRepository.shared.cachedClip(videoId: videoId) {
             guard !Task.isCancelled else { return }
             clipURL = cached.url
+            onCanvasResolved?(true)
         }
+
         guard let clip = await CanvasRepository.shared.canvasFor(
-            videoId: videoId, title: title, artist: artist, album: album
+            videoId: videoId,
+            title: title,
+            artist: artist,
+            album: album
         ) else {
+            guard !Task.isCancelled else { return }
+            onCanvasResolved?(false)
             return
         }
+
         guard !Task.isCancelled else { return }
         clipURL = clip.url
+        onCanvasResolved?(true)
     }
 
     private func dominantColors(from url: URL) async -> [Color]? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
+
         do {
-            let (image, _) = try await generator.image(at: CMTime(seconds: 0.5, preferredTimescale: 600))
+            let (image, _) = try await generator.image(
+                at: CMTime(seconds: 0.5, preferredTimescale: 600)
+            )
             return UIImage(cgImage: image).extractDominantColors()
         } catch {
             return nil
@@ -84,15 +109,24 @@ final class CanvasPlayerPreloader {
     func preload(url: URL) {
         guard UIApplication.shared.applicationState == .active else { return }
         guard prerollURL != url else { return }
+
         let player = player(for: url)
         prerollURL = url
-        readinessObservation = player.observe(\.status, options: [.initial, .new]) { [weak self, weak player] _, _ in
+
+        readinessObservation = player.observe(
+            \.status,
+            options: [.initial, .new]
+        ) { [weak self, weak player] _, _ in
             Task { @MainActor [weak self, weak player] in
-                guard let self, let player,
+                guard let self,
+                      let player,
                       UIApplication.shared.applicationState == .active,
-                      preparedURL == url, preparedPlayer === player,
-                      prerollURL == url, player.status == .readyToPlay
+                      preparedURL == url,
+                      preparedPlayer === player,
+                      prerollURL == url,
+                      player.status == .readyToPlay
                 else { return }
+
                 readinessObservation?.invalidate()
                 readinessObservation = nil
                 player.preroll(atRate: 1) { _ in }
@@ -101,19 +135,24 @@ final class CanvasPlayerPreloader {
     }
 
     func player(for url: URL) -> AVQueuePlayer {
-        if preparedURL == url, let preparedPlayer { return preparedPlayer }
+        if preparedURL == url, let preparedPlayer {
+            return preparedPlayer
+        }
 
         readinessObservation?.invalidate()
         readinessObservation = nil
         preparedPlayer?.pause()
         looper = nil
+
         let player = AVQueuePlayer()
         player.isMuted = true
         player.allowsExternalPlayback = false
         player.audiovisualBackgroundPlaybackPolicy = .pauses
         player.preventsDisplaySleepDuringVideoPlayback = false
+
         let item = AVPlayerItem(url: url)
         looper = AVPlayerLooper(player: player, templateItem: item)
+
         preparedURL = url
         preparedPlayer = player
         prerollURL = nil
@@ -132,29 +171,41 @@ private struct CanvasLooperView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> CanvasPlayerUIView {
         let view = CanvasPlayerUIView()
-        context.coordinator.attach(to: view, url: url, isPlaying: isPlaying)
+        context.coordinator.attach(
+            to: view,
+            url: url,
+            isPlaying: isPlaying
+        )
         return view
     }
 
     func updateUIView(_ uiView: CanvasPlayerUIView, context: Context) {
-        context.coordinator.update(url: url, isPlaying: isPlaying)
+        context.coordinator.update(
+            url: url,
+            isPlaying: isPlaying
+        )
     }
 
-    static func dismantleUIView(_ uiView: CanvasPlayerUIView, coordinator: Coordinator) {
+    static func dismantleUIView(
+        _ uiView: CanvasPlayerUIView,
+        coordinator: Coordinator
+    ) {
         coordinator.detach()
     }
 }
 
 private final class CanvasPlayerUIView: UIView {
-    override static var layerClass: AnyClass { AVPlayerLayer.self }
+    override static var layerClass: AnyClass {
+        AVPlayerLayer.self
+    }
+
     var playerLayer: AVPlayerLayer {
-        // layerClass above guarantees the backing layer type.
         // swiftlint:disable:next force_cast
         layer as! AVPlayerLayer
     }
 }
 
-/// Owns the queue player + looper for one clip URL. Torn down with the view.
+/// Owns the queue player + looper for one clip URL.
 @MainActor
 private final class Coordinator {
     private weak var view: CanvasPlayerUIView?
@@ -169,13 +220,21 @@ private final class Coordinator {
 
     init(onFirstFrame: @escaping () -> Void) {
         self.onFirstFrame = onFirstFrame
+
         backgroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.player?.pause() }
+            Task { @MainActor [weak self] in
+                self?.player?.pause()
+            }
         }
+
         foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, isPlaying else { return }
@@ -185,19 +244,32 @@ private final class Coordinator {
     }
 
     deinit {
-        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
-        if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
+        if let backgroundObserver {
+            NotificationCenter.default.removeObserver(backgroundObserver)
+        }
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
     }
 
-    func attach(to view: CanvasPlayerUIView, url: URL, isPlaying: Bool) {
+    func attach(
+        to view: CanvasPlayerUIView,
+        url: URL,
+        isPlaying: Bool
+    ) {
         self.view = view
         update(url: url, isPlaying: isPlaying)
     }
 
     func update(url: URL, isPlaying: Bool) {
         self.isPlaying = isPlaying
-        if currentURL != url { rebuild(url: url) }
-        if isPlaying, UIApplication.shared.applicationState == .active {
+
+        if currentURL != url {
+            rebuild(url: url)
+        }
+
+        if isPlaying,
+           UIApplication.shared.applicationState == .active {
             player?.play()
         } else {
             player?.pause()
@@ -216,20 +288,29 @@ private final class Coordinator {
     private func rebuild(url: URL) {
         detach()
         didReportFirstFrame = false
+
         let player = CanvasPlayerPreloader.shared.player(for: url)
         self.player = player
         self.currentURL = url
+
         view?.playerLayer.player = player
         view?.playerLayer.videoGravity = .resizeAspectFill
-        readyObservation = view?.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+
+        readyObservation = view?.playerLayer.observe(
+            \.isReadyForDisplay,
+            options: [.initial, .new]
+        ) { [weak self] layer, _ in
             guard layer.isReadyForDisplay else { return }
+
             Task { @MainActor [weak self] in
                 guard let self, !didReportFirstFrame else { return }
                 didReportFirstFrame = true
                 onFirstFrame()
             }
         }
-        if isPlaying, UIApplication.shared.applicationState == .active {
+
+        if isPlaying,
+           UIApplication.shared.applicationState == .active {
             player.play()
         }
     }
