@@ -20,7 +20,6 @@ struct FullPlayerView: View {
     @State private var editingProgress: Float = 0
     @State private var isEditingSlider = false
     @State private var collapseOffset: CGFloat = 0
-    @State private var isCollapsingPlayer = false
     @State private var queuePullOffset: CGFloat = 0
     @State private var isPullingQueue = false
     @State private var subviewDismissOffset: CGFloat = 0
@@ -246,16 +245,7 @@ struct FullPlayerView: View {
         !showLyrics &&
         !(np.isVideoMode && np.hasVideo) &&
         !isCanvasMode &&
-        !showQueue &&
-        !isCollapsingPlayer
-    }
-
-    private var canCollapseDown: Bool {
-        !showQueue &&
-        !showLyrics &&
-        !isPullingQueue &&
-        !isEditingSlider &&
-        !isCommittingSwipe
+        !showQueue
     }
 
     private var showsCanvasScreen: Bool {
@@ -397,12 +387,8 @@ struct FullPlayerView: View {
                     )
                     .offset(y: queuePullOffset)
                 }
-                .contentShape(Rectangle())
                 .simultaneousGesture(
-                    queuePullDrag(screenHeight: geometry.size.height)
-                )
-                .simultaneousGesture(
-                    collapseDrag(screenHeight: geometry.size.height)
+                    canPullUpToQueue ? queuePullDrag(screenHeight: geometry.size.height) : nil
                 )
             }
         }
@@ -414,25 +400,21 @@ struct FullPlayerView: View {
         .ignoresSafeArea()
         .offset(y: collapseOffset)
         .animation(
-            isCollapsingPlayer ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+            swipeAxis == .vertical ? nil : .easeInOut(duration: 0.24),
             value: collapseOffset
         )
-        .animation(
-            isPullingQueue ? nil : .easeInOut(duration: 0.24),
-            value: queuePullOffset
-        )
+        .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
         .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
         .animation(.easeInOut(duration: 0.24), value: showQueue)
         .animation(.easeInOut(duration: 0.24), value: showLyrics)
         .animation(.easeInOut(duration: 0.3), value: isCanvasMode)
+        .simultaneousGesture(collapseDrag)
         .onChange(of: np.videoId) { _, _ in
             np.isVideoMode = false
             hasActiveCanvasVideo = false
             showLyrics = false
             queuePullOffset = 0
-            collapseOffset = 0
             isPullingQueue = false
-            isCollapsingPlayer = false
             subviewDismissOffset = 0
             prevArtwork = nil
             nextArtwork = nil
@@ -457,9 +439,7 @@ struct FullPlayerView: View {
         }
         .onChange(of: showQueue) { _, newValue in
             queuePullOffset = 0
-            collapseOffset = 0
             isPullingQueue = false
-            isCollapsingPlayer = false
             subviewDismissOffset = 0
             if newValue {
                 np.preloadNeighborArtwork()
@@ -467,9 +447,7 @@ struct FullPlayerView: View {
         }
         .onChange(of: showLyrics) { _, _ in
             isPullingQueue = false
-            isCollapsingPlayer = false
             queuePullOffset = 0
-            collapseOffset = 0
             subviewDismissOffset = 0
         }
         .onChange(of: settings.canvasEnabled) { _, enabled in
@@ -736,7 +714,7 @@ struct FullPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Queue")
         }
-        .shadow(color: canvasSecondaryShadowColor, radius: 6, x: 2, y: 2)
+        .shadow(color: canvasSecondaryShadowColor, radius: 6, x: 0, y: 2)
         .foregroundStyle(secondaryForeground)
         .tint(primaryForeground)
         .environment(\.colorScheme, activeColorScheme)
@@ -746,7 +724,6 @@ struct FullPlayerView: View {
         DragGesture(minimumDistance: 14)
             .onChanged { value in
                 guard canPullUpToQueue,
-                      !isCollapsingPlayer,
                       !isEditingSlider,
                       !isCommittingSwipe,
                       swipeAxis != .horizontal else {
@@ -756,97 +733,46 @@ struct FullPlayerView: View {
                 let dx = value.translation.width
                 let dy = value.translation.height
 
-                if swipeAxis == nil && max(abs(dx), abs(dy)) >= 12 {
-                    swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
-                }
-
-                guard swipeAxis == .vertical,
-                      dy < -14,
-                      abs(dy) > abs(dx) else {
-                    isPullingQueue = false
-                    queuePullOffset = 0
+                // Only engage when dragging primarily upward
+                guard dy < -14, abs(dy) > abs(dx) else {
+                    if !isPullingQueue {
+                        queuePullOffset = 0
+                    }
                     return
                 }
 
                 isPullingQueue = true
+                swipeAxis = .vertical
                 queuePullOffset = max(
                     -screenHeight * 0.28,
                     (dy + 14) * 0.45
                 )
             }
             .onEnded { value in
-                let shouldOpenQueue = canPullUpToQueue &&
-                    !isCollapsingPlayer &&
-                    !isEditingSlider &&
-                    !isCommittingSwipe &&
-                    swipeAxis == .vertical &&
-                    value.translation.height < -14 &&
-                    abs(value.translation.height) > abs(value.translation.width) &&
-                    (value.translation.height < -54 ||
-                     value.predictedEndTranslation.height < -96)
-
-                isPullingQueue = false
-                queuePullOffset = 0
-                if swipeAxis == .vertical {
-                    swipeAxis = nil
-                }
-
-                if shouldOpenQueue {
-                    withAnimation(.easeInOut(duration: 0.24)) {
-                        showQueue = true
+                defer {
+                    isPullingQueue = false
+                    queuePullOffset = 0
+                    if swipeAxis == .vertical {
+                        swipeAxis = nil
                     }
                 }
-            }
-    }
 
-    private func collapseDrag(screenHeight: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { value in
-                guard canCollapseDown,
-                      !isPullingQueue,
-                      swipeAxis != .horizontal else {
+                guard canPullUpToQueue,
+                      !isEditingSlider,
+                      !isCommittingSwipe else {
                     return
                 }
 
                 let dx = value.translation.width
                 let dy = value.translation.height
+                let predDy = value.predictedEndTranslation.height
 
-                if swipeAxis == nil && max(abs(dx), abs(dy)) >= 12 {
-                    swipeAxis = abs(dx) > abs(dy) ? .horizontal : .vertical
-                }
+                let isUpwardVertical = dy < -14 && abs(dy) > abs(dx)
+                let shouldOpenQueue = isUpwardVertical && (dy < -54 || predDy < -96)
 
-                guard swipeAxis == .vertical else {
-                    return
-                }
-
-                if dy > 0 {
-                    isCollapsingPlayer = true
-                    collapseOffset = min(screenHeight * 0.85, dy)
-                } else if !isCollapsingPlayer {
-                    collapseOffset = 0
-                }
-            }
-            .onEnded { value in
-                let shouldCollapse = canCollapseDown &&
-                    !isPullingQueue &&
-                    swipeAxis == .vertical &&
-                    value.translation.height > 0 &&
-                    (value.translation.height > 130 ||
-                     value.predictedEndTranslation.height > 220)
-
-                isCollapsingPlayer = false
-                if swipeAxis == .vertical {
-                    swipeAxis = nil
-                }
-
-                if shouldCollapse {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
-                        collapseOffset = 0
-                        onCollapse()
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
-                        collapseOffset = 0
+                if shouldOpenQueue {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showQueue = true
                     }
                 }
             }
@@ -1052,28 +978,25 @@ struct FullPlayerView: View {
     }
 
     private func artworkSwipeGesture(pageWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+        DragGesture(minimumDistance: 8, coordinateSpace: .local)
             .onChanged { value in
                 guard settings.artworkSwipeNavigation,
                       !isEditingSlider,
                       !isCommittingSwipe,
-                      !isPullingQueue,
-                      !isCollapsingPlayer,
                       swipeAxis != .vertical else {
                     return
                 }
 
-                let absDx = abs(value.translation.width)
-                let absDy = abs(value.translation.height)
+                if swipeAxis == nil {
+                    let absDx = abs(value.translation.width)
+                    let absDy = abs(value.translation.height)
 
-                if swipeAxis == nil && max(absDx, absDy) >= 12 {
-                    swipeAxis = absDx > absDy ? .horizontal : .vertical
+                    if max(absDx, absDy) >= 10 {
+                        swipeAxis = absDx > absDy ? .horizontal : .vertical
+                    }
                 }
 
-                guard swipeAxis == .horizontal else {
-                    artworkDragOffset = 0
-                    return
-                }
+                guard swipeAxis == .horizontal else { return }
 
                 let dx = value.translation.width
 
@@ -1097,9 +1020,7 @@ struct FullPlayerView: View {
                 }
 
                 let lockedAxis = swipeAxis
-                if lockedAxis == .horizontal {
-                    swipeAxis = nil
-                }
+                swipeAxis = nil
 
                 guard settings.artworkSwipeNavigation,
                       lockedAxis == .horizontal else {
@@ -1153,6 +1074,55 @@ struct FullPlayerView: View {
 
             isCommittingSwipe = false
         }
+    }
+
+    private var collapseDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard !showQueue,
+                      !showLyrics,
+                      !isPullingQueue,
+                      !isEditingSlider,
+                      !isCommittingSwipe,
+                      swipeAxis != .horizontal else {
+                    return
+                }
+
+                let absDx = abs(value.translation.width)
+                let absDy = abs(value.translation.height)
+
+                if swipeAxis == nil && max(absDx, absDy) >= 12 {
+                    swipeAxis = absDx > absDy ? .horizontal : .vertical
+                }
+
+                guard swipeAxis == .vertical,
+                      value.translation.height > 0 else {
+                    return
+                }
+
+                collapseOffset = value.translation.height
+            }
+            .onEnded { value in
+                defer {
+                    collapseOffset = 0
+                    if swipeAxis == .vertical {
+                        swipeAxis = nil
+                    }
+                }
+
+                guard !showQueue,
+                      !showLyrics,
+                      !isPullingQueue,
+                      !isEditingSlider,
+                      !isCommittingSwipe,
+                      swipeAxis == .vertical else {
+                    return
+                }
+
+                if value.translation.height > 140 {
+                    onCollapse()
+                }
+            }
     }
 
     private func preloadLyrics() {
@@ -1317,7 +1287,7 @@ struct FullPlayerView: View {
         .frame(width: pageWidth, height: slotHeight, alignment: .center)
         .clipped()
         .contentShape(Rectangle())
-        .simultaneousGesture(artworkSwipeGesture(pageWidth: pageWidth))
+        .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
         .onTapGesture {
             guard settings.canvasEnabled,
                   np.isVideoMode == false else {
