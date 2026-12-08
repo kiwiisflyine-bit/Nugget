@@ -269,8 +269,8 @@ struct FullPlayerView: View {
                                 width: geometry.size.width,
                                 height: geometry.size.height
                             )
+                            .allowsHitTesting(false)
                             .ignoresSafeArea()
-                            .zIndex(-1)
                     }
 
                     VStack(spacing: 0) {
@@ -611,10 +611,6 @@ struct FullPlayerView: View {
     private var playerBackground: some View {
         if np.isVideoMode && np.hasVideo {
             Color.black
-        } else if isCanvasMode {
-            activeColorScheme == .light
-                ? Color.white
-                : Color.black
         } else {
             switch settings.playerBackgroundStyle {
             case .solid:
