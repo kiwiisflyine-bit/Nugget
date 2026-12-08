@@ -2,7 +2,7 @@
 //  SpotifyCanvas.swift
 //  Nugget
 //
-//  
+//
 //
 
 import Foundation
@@ -88,20 +88,80 @@ enum SpotifyCanvas {
     /// The canvas for a track, or nil when there is none. Never throws.
     static func search(title: String, artist: String, album: String?) async -> CanvasClip? {
         guard let token = await CanvasSpotifyToken.shared.accessToken() else { return nil }
-        var hit = await searchViaPathfinder(title: title, artist: artist, album: album, token: token)
-        if hit == nil {
-            hit = await searchViaRest(title: title, artist: artist, album: album, token: token)
+
+        let cleanedTitle = CanvasText.cleanedTrack(title)
+        let candidates = candidateTracks(title: title, cleanedTitle: cleanedTitle, artist: artist, album: album, token: token)
+
+        for hit in candidates {
+            if let url = await fetchCanvasUrl(trackUri: hit.uri, token: token) {
+                return CanvasClip(url: url, title: hit.title, artist: hit.artist, album: hit.album)
+            }
         }
-        guard let hit else { return nil }
-        guard let url = await fetchCanvasUrl(trackUri: hit.uri, token: token) else { return nil }
-        return CanvasClip(url: url, title: hit.title, artist: hit.artist, album: hit.album)
+
+        return nil
+    }
+
+    private static func candidateTracks(
+        title: String,
+        cleanedTitle: String,
+        artist: String,
+        album: String?,
+        token: String
+    ) async -> [TrackHit] {
+        var results: [TrackHit] = []
+        var seenURIs = Set<String>()
+
+        func appendHits(_ hits: [TrackHit]) {
+            for hit in hits where seenURIs.insert(hit.uri).inserted {
+                results.append(hit)
+            }
+        }
+
+        let primaryTerm = [cleanedTitle, artist, album]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        let fallbackTerm = [cleanedTitle, artist]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        if !primaryTerm.isEmpty {
+            appendHits(await searchHitsViaPathfinder(term: primaryTerm, fallbackTitle: cleanedTitle, fallbackArtist: artist, album: album, token: token))
+            if results.isEmpty {
+                appendHits(await searchHitsViaRest(term: primaryTerm, wantTitle: cleanedTitle, wantArtist: artist, token: token))
+            }
+        }
+
+        if results.isEmpty, !fallbackTerm.isEmpty, fallbackTerm != primaryTerm {
+            appendHits(await searchHitsViaPathfinder(term: fallbackTerm, fallbackTitle: cleanedTitle, fallbackArtist: artist, album: album, token: token))
+            if results.isEmpty {
+                appendHits(await searchHitsViaRest(term: fallbackTerm, wantTitle: cleanedTitle, wantArtist: artist, token: token))
+            }
+        }
+
+        if results.isEmpty, !title.isEmpty, CanvasText.cleanedTrack(title) != title {
+            let rawTerm = [title, artist]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            appendHits(await searchHitsViaRest(term: rawTerm, wantTitle: title, wantArtist: artist, token: token))
+        }
+
+        return Array(results.prefix(4))
     }
 
     // MARK: - Track search
 
-    private static func searchViaPathfinder(title: String, artist: String, album: String?, token: String) async -> TrackHit? {
-        guard let clientToken = await CanvasSpotifyToken.shared.clientToken() else { return nil }
-        let term = [title, artist, album].compactMap { $0 }.joined(separator: " ")
+    private static func searchHitsViaPathfinder(
+        term: String,
+        fallbackTitle: String,
+        fallbackArtist: String,
+        album: String?,
+        token: String
+    ) async -> [TrackHit] {
+        guard let clientToken = await CanvasSpotifyToken.shared.clientToken() else { return [] }
         let variables = """
             {"searchTerm":"\(jsonEscape(term))","offset":0,"limit":10,\
             "numberOfTopResults":5,"includeAudiobooks":false,"includePreReleases":false}
@@ -112,26 +172,43 @@ enum SpotifyCanvas {
             URLQueryItem(name: "variables", value: variables),
             URLQueryItem(name: "extensions", value: #"{"persistedQuery":{"version":1,"sha256Hash":"\#(CanvasEndpoints.searchQueryHash)"}}"#)
         ]
-        guard let url = components.url else { return nil }
+        guard let url = components.url else { return [] }
         let headers = [
             "Authorization": "Bearer \(token)", "Client-Token": clientToken,
             "App-platform": "WebPlayer", "Accept": "application/json",
             "User-Agent": CanvasEndpoints.webUserAgent
         ]
         guard let body = await get(url: url, headers: headers),
-              let first = (body["data"] as? [String: Any])?["searchV2"] as? [String: Any]
-        else { return nil }
-        guard let tracks = (first["tracksV2"] as? [String: Any])?["items"] as? [[String: Any]],
-              let firstItem = tracks.first,
-              let item = (firstItem["item"] as? [String: Any])?["data"] as? [String: Any]
-        else { return nil }
-        let uri: String? = (item["uri"] as? String) ?? (item["id"] as? String).map { "spotify:track:\($0)" }
-        guard let uri else { return nil }
-        return TrackHit(uri: uri, title: title, artist: artist, album: album)
+              let first = (body["data"] as? [String: Any])?["searchV2"] as? [String: Any],
+              let tracks = (first["tracksV2"] as? [String: Any])?["items"] as? [[String: Any]]
+        else { return [] }
+
+        var hits: [TrackHit] = []
+        for entry in tracks.prefix(5) {
+            guard let item = (entry["item"] as? [String: Any])?["data"] as? [String: Any],
+                  let uri = (item["uri"] as? String) ?? (item["id"] as? String).map({ "spotify:track:\($0)" })
+            else { continue }
+
+            let trackName = (item["name"] as? String) ?? fallbackTitle
+            let artistItems = (((item["artists"] as? [String: Any])?["items"]) as? [[String: Any]]) ?? []
+            let creditedArtists = artistItems.compactMap { artistEntry -> String? in
+                let profile = (artistEntry["profile"] as? [String: Any]) ?? artistEntry
+                return profile["name"] as? String
+            }
+            let artistText = creditedArtists.isEmpty ? fallbackArtist : creditedArtists.joined(separator: ", ")
+            let albumName = ((item["albumOfTrack"] as? [String: Any])?["name"] as? String) ?? album
+
+            hits.append(TrackHit(uri: uri, title: trackName, artist: artistText, album: albumName))
+        }
+        return hits
     }
 
-    private static func searchViaRest(title: String, artist: String, album: String?, token: String) async -> TrackHit? {
-        let term = [title, artist, album].compactMap { $0 }.joined(separator: " ")
+    private static func searchHitsViaRest(
+        term: String,
+        wantTitle: String,
+        wantArtist: String,
+        token: String
+    ) async -> [TrackHit] {
         var components = URLComponents(string: CanvasEndpoints.restSearch)!
         components.queryItems = [
             URLQueryItem(name: "q", value: term),
@@ -141,17 +218,28 @@ enum SpotifyCanvas {
         guard let url = components.url,
               let body = await get(url: url, headers: await authHeaders(token: token)),
               let items = (body["tracks"] as? [String: Any])?["items"] as? [[String: Any]]
-        else { return nil }
+        else { return [] }
+
+        var strictMatches: [TrackHit] = []
+        var looseMatches: [TrackHit] = []
+
         for item in items {
             guard let trackTitle = item["name"] as? String,
                   let artists = (item["artists"] as? [[String: Any]])?.compactMap({ $0["name"] as? String }),
-                  let uri = item["uri"] as? String,
-                  isMatch(gotName: trackTitle, gotArtists: artists, wantName: title, wantArtist: artist)
+                  let uri = item["uri"] as? String
             else { continue }
+
             let albumName = (item["album"] as? [String: Any])?["name"] as? String
-            return TrackHit(uri: uri, title: trackTitle, artist: artists.joined(separator: ", "), album: albumName)
+            let hit = TrackHit(uri: uri, title: trackTitle, artist: artists.joined(separator: ", "), album: albumName)
+
+            if isMatch(gotName: trackTitle, gotArtists: artists, wantName: wantTitle, wantArtist: wantArtist) {
+                strictMatches.append(hit)
+            } else if isLooseMatch(gotName: trackTitle, gotArtists: artists, wantName: wantTitle, wantArtist: wantArtist) {
+                looseMatches.append(hit)
+            }
         }
-        return nil
+
+        return strictMatches.isEmpty ? looseMatches : strictMatches
     }
 
     static func sessionCheck(token: String, clientToken: String?) async -> Bool {
@@ -182,6 +270,21 @@ enum SpotifyCanvas {
         let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty, !credited.isEmpty else { return false }
         return wanted.allSatisfy { want in credited.contains(want) }
+    }
+
+    private static func isLooseMatch(gotName: String, gotArtists: [String], wantName: String, wantArtist: String) -> Bool {
+        let gotNormTitle = CanvasText.normalized(gotName)
+        let wantNormTitle = CanvasText.normalized(CanvasText.cleanedTrack(wantName))
+        guard !gotNormTitle.isEmpty, !wantNormTitle.isEmpty,
+              gotNormTitle.contains(wantNormTitle) || wantNormTitle.contains(gotNormTitle)
+        else { return false }
+
+        let wanted = CanvasText.splitArtists(wantArtist)
+        let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
+        guard !wanted.isEmpty, !credited.isEmpty else { return false }
+        return wanted.contains { want in
+            credited.contains { cred in cred.contains(want) || want.contains(cred) }
+        }
     }
 
     // MARK: - Profile via Pathfinder
