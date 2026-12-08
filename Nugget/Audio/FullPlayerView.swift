@@ -434,14 +434,12 @@ struct FullPlayerView: View {
         .onChange(of: showQueue) { _, newValue in
             queuePullOffset = 0
             subviewDismissOffset = 0
-            isEditingSlider = false
             if newValue {
                 np.preloadNeighborArtwork()
             }
         }
         .onChange(of: showLyrics) { _, _ in
             subviewDismissOffset = 0
-            isEditingSlider = false
         }
         .onChange(of: settings.canvasEnabled) { _, enabled in
             if !enabled {
@@ -494,7 +492,6 @@ struct FullPlayerView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .allowsHitTesting(false)
 
             if !hasActiveCanvasVideo {
                 artworkImage(currentTrackArtwork)
@@ -535,12 +532,9 @@ struct FullPlayerView: View {
             .allowsHitTesting(false)
 
             if hasActiveCanvasVideo && (showQueue || showLyrics) {
-                Rectangle()
-                    .fill(
-                        activeColorScheme == .light
-                            ? Color.white.opacity(0.36)
-                            : Color.black.opacity(0.48)
-                    )
+                (activeColorScheme == .light
+                    ? Color.white.opacity(0.18)
+                    : Color.black.opacity(0.28))
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -549,12 +543,7 @@ struct FullPlayerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: artworkDragOffset)
         .contentShape(Rectangle())
-        .modifier(
-            ConditionalCanvasGestureModifier(
-                isDisabled: showQueue || showLyrics,
-                gesture: artworkSwipeGesture(pageWidth: pageWidth)
-            )
-        )
+        .simultaneousGesture(artworkSwipeGesture(pageWidth: pageWidth))
     }
 
     private func canvasControlsOverlay(
@@ -635,9 +624,6 @@ struct FullPlayerView: View {
             .padding(.bottom, isCompact ? 10 : 14)
 
             progressSlider(horizontalPadding: canvasEdgeInset)
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 0)
-                )
                 .padding(.top, 2)
                 .padding(.bottom, isCompact ? 8 : 12)
 
@@ -971,8 +957,6 @@ struct FullPlayerView: View {
                 guard settings.artworkSwipeNavigation,
                       !isEditingSlider,
                       !isCommittingSwipe,
-                      !showQueue,
-                      !showLyrics,
                       swipeAxis != .vertical else {
                     return
                 }
@@ -1001,13 +985,7 @@ struct FullPlayerView: View {
                 }
             }
             .onEnded { value in
-                guard !isCommittingSwipe,
-                      !showQueue,
-                      !showLyrics else {
-                    artworkDragOffset = 0
-                    swipeAxis = nil
-                    return
-                }
+                guard !isCommittingSwipe else { return }
 
                 if isEditingSlider {
                     artworkDragOffset = 0
@@ -1380,9 +1358,6 @@ struct FullPlayerView: View {
             .foregroundStyle(primaryForeground)
             .tint(primaryForeground)
             .environment(\.colorScheme, activeColorScheme)
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0)
-            )
 
             HStack(spacing: 8) {
                 Text(
@@ -1412,20 +1387,6 @@ struct FullPlayerView: View {
             }
         }
         .padding(.horizontal, horizontalPadding)
-        .allowsHitTesting(true)
-    }
-}
-
-private struct ConditionalCanvasGestureModifier<G: Gesture>: ViewModifier {
-    let isDisabled: Bool
-    let gesture: G
-
-    func body(content: Content) -> some View {
-        if isDisabled {
-            content
-        } else {
-            content.simultaneousGesture(gesture)
-        }
     }
 }
 
