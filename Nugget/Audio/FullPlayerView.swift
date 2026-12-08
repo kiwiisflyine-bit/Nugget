@@ -475,7 +475,9 @@ struct FullPlayerView: View {
         horizontalPadding: CGFloat,
         pageWidth: CGFloat
     ) -> some View {
-        ZStack {
+        let canSwipeCanvas = !isEditingSlider && !showQueue && !showLyrics
+
+        return ZStack {
             CanvasVideoView(
                 videoId: np.videoId,
                 title: np.title,
@@ -533,8 +535,8 @@ struct FullPlayerView: View {
 
             if hasActiveCanvasVideo && (showQueue || showLyrics) {
                 (activeColorScheme == .light
-                    ? Color.white.opacity(0.18)
-                    : Color.black.opacity(0.28))
+                    ? Color.white.opacity(0.85)
+                    : Color.black.opacity(0.78))
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -543,7 +545,9 @@ struct FullPlayerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: artworkDragOffset)
         .contentShape(Rectangle())
-        .simultaneousGesture(artworkSwipeGesture(pageWidth: pageWidth))
+        .simultaneousGesture(
+            canSwipeCanvas ? artworkSwipeGesture(pageWidth: pageWidth) : nil
+        )
     }
 
     private func canvasControlsOverlay(
@@ -1055,6 +1059,7 @@ struct FullPlayerView: View {
             .onChanged { value in
                 guard !showQueue,
                       !showLyrics,
+                      !isEditingSlider,
                       !isCommittingSwipe,
                       swipeAxis != .horizontal else {
                     return
@@ -1084,6 +1089,7 @@ struct FullPlayerView: View {
 
                 guard !showQueue,
                       !showLyrics,
+                      !isEditingSlider,
                       !isCommittingSwipe,
                       swipeAxis == .vertical else {
                     return
@@ -1343,6 +1349,9 @@ struct FullPlayerView: View {
                 onEditingChanged: { editing in
                     if editing {
                         editingProgress = np.progress
+                        isEditingSlider = true
+                        artworkDragOffset = 0
+                        swipeAxis = nil
                     } else {
                         let target =
                             TimeInterval(editingProgress) *
@@ -1350,9 +1359,8 @@ struct FullPlayerView: View {
                         player.seek(to: target)
                         np.currentTime = target
                         player.updateNowPlayingProgress()
+                        isEditingSlider = false
                     }
-
-                    isEditingSlider = editing
                 }
             )
             .foregroundStyle(primaryForeground)
