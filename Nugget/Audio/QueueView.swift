@@ -2,7 +2,6 @@
 //  QueueView.swift
 //  Nugget
 //
-//  
 //
 
 import SwiftUI
@@ -26,8 +25,6 @@ struct QueueView<ProgressSlider: View>: View {
     @ViewBuilder var progressSlider: () -> ProgressSlider
     var isVideoMode: Bool = false
 
-    @State private var showSongMenu = false
-
     private var headerTrackDownload: DownloadedTrackEntity? {
         guard let videoId = np.videoId else { return nil }
         return downloadManager.track(for: videoId)
@@ -36,20 +33,6 @@ struct QueueView<ProgressSlider: View>: View {
     private var isHeaderSongDownloaded: Bool {
         guard let videoId = np.videoId else { return false }
         return downloadManager.isDownloaded(videoId: videoId)
-    }
-
-    private var headerBadgeText: String? {
-        if let track = headerTrackDownload, let badge = track.audioBadgeText {
-            return badge
-        }
-        return np.audioBadge ?? (isHeaderSongDownloaded ? "DL" : nil)
-    }
-
-    private var headerIs256AAC: Bool {
-        if let track = headerTrackDownload {
-            return track.is256AAC
-        }
-        return np.is256AAC
     }
 
     private var activeColorScheme: ColorScheme {
@@ -245,9 +228,10 @@ struct QueueView<ProgressSlider: View>: View {
                 artist: np.displayArtist,
                 titleColor: primaryForeground,
                 artistColor: secondaryForeground,
-                badge: headerBadgeText,
-                is256AAC: headerIs256AAC,
-                isDownloaded: isHeaderSongDownloaded
+                badge: nil,
+                is256AAC: false,
+                isDownloaded: false,
+                showsBadge: false
             )
 
             Spacer()
@@ -258,19 +242,12 @@ struct QueueView<ProgressSlider: View>: View {
                     isSpotifyLiked: likeStore.isSpotifyLiked(videoId: song.videoId),
                     isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
                     activeColor: primaryForeground,
-                    inactiveColor: primaryForeground
+                    inactiveColor: primaryForeground,
+                    fontSize: 32
                 ) {
                     Task { await likeStore.toggle(song: song) }
                 }
-                PlayerOptionsButton(color: primaryForeground) {
-                    showSongMenu = true
-                }
-                .sheet(isPresented: $showSongMenu) {
-                    SongMenuSheet(
-                        song: song,
-                        onNavigate: { pendingRoute.wrappedValue = $0 }
-                    )
-                }
+                .frame(width: 48, height: 48)
             }
         }
         .padding(.top, 12)
