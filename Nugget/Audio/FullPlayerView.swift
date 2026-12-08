@@ -375,6 +375,7 @@ struct FullPlayerView: View {
                             .environment(\.colorScheme, activeColorScheme)
                             .padding(.horizontal, horizontalPadding - 10)
                             .scaleEffect(isCompact ? 0.94 : 1)
+                            .offset(y: -12)
 
                             Spacer(minLength: isCompact ? 4 : 8)
                         }
