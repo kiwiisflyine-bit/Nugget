@@ -3,7 +3,6 @@
 //  Nugget
 //
 //
-//
 
 import SwiftUI
 import UIKit
@@ -32,6 +31,7 @@ struct FullPlayerView: View {
         guard let song = np.currentSong else { return false }
         return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
+
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var pendingRoute: DetailRoute?
@@ -509,24 +509,30 @@ struct FullPlayerView: View {
             neighborArtworkImage = nil
             return
         }
+
         let targetString: String? = {
             if let thumb = song.thumbnailUrl, !thumb.isEmpty {
                 return ArtworkURLs.highRes(thumb) ?? thumb
             }
-            return SpotifyTrackMatcher.isSyntheticId(song.videoId) ? nil : NowPlaying.artworkURL(for: song.videoId)
+            return SpotifyTrackMatcher.isSyntheticId(song.videoId)
+                ? nil
+                : NowPlaying.artworkURL(for: song.videoId)
         }()
+
         guard let targetString, let url = URL(string: targetString) else {
             neighborArtworkImage = nil
             return
         }
+
         if let cached = ArtworkLoader.cachedImage(for: url) {
             neighborArtworkImage = cached
             return
         }
+
         Task {
             if let image = try? await ArtworkLoader.image(for: url) {
                 await MainActor.run {
-                    self.neighborArtworkImage = image
+                    neighborArtworkImage = image
                 }
             }
         }
@@ -535,11 +541,14 @@ struct FullPlayerView: View {
     private func artworkSwipeGesture(pageWidth: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .local)
             .onChanged { value in
-                guard settings.artworkSwipeNavigation, !isCommittingSwipe else { return }
+                guard settings.artworkSwipeNavigation,
+                      !isCommittingSwipe,
+                      swipeAxis != .vertical else { return }
 
                 if swipeAxis == nil {
                     let absDx = abs(value.translation.width)
                     let absDy = abs(value.translation.height)
+
                     if max(absDx, absDy) >= 12 {
                         swipeAxis = absDx > absDy ? .horizontal : .vertical
                     }
@@ -548,6 +557,7 @@ struct FullPlayerView: View {
                 guard swipeAxis == .horizontal else { return }
 
                 let dx = value.translation.width
+
                 if dx < 0 {
                     if np.hasNext {
                         artworkDragOffset = max(-pageWidth, dx)
@@ -570,10 +580,12 @@ struct FullPlayerView: View {
             }
             .onEnded { value in
                 guard !isCommittingSwipe else { return }
+
                 let lockedAxis = swipeAxis
                 swipeAxis = nil
 
-                guard settings.artworkSwipeNavigation, lockedAxis == .horizontal else {
+                guard settings.artworkSwipeNavigation,
+                      lockedAxis == .horizontal else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                         artworkDragOffset = 0
                     }
@@ -597,24 +609,32 @@ struct FullPlayerView: View {
     }
 
     private func commitSwipe(to direction: SwipeDirection, pageWidth: CGFloat) {
+        guard !isCommittingSwipe else { return }
+
         isCommittingSwipe = true
         let target: CGFloat = direction == .next ? -pageWidth : pageWidth
+
         withAnimation(.easeInOut(duration: 0.18)) {
             artworkDragOffset = target
         }
+
+        switch direction {
+        case .next:
+            np.playNext()
+        case .previous:
+            np.playPrevious()
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.19) {
-            switch direction {
-            case .next:
-                np.playNext()
-            case .previous:
-                np.playPrevious()
-            }
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+
+            withTransaction(transaction) {
                 artworkDragOffset = 0
                 neighborArtworkImage = nil
             }
+
+            swipeAxis = nil
             isCommittingSwipe = false
         }
     }
@@ -622,21 +642,36 @@ struct FullPlayerView: View {
     private var collapseDrag: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard !showQueue, !showLyrics, !isCommittingSwipe, swipeAxis != .horizontal else { return }
+                guard !showQueue,
+                      !showLyrics,
+                      !isCommittingSwipe,
+                      swipeAxis != .horizontal else { return }
+
                 let absDx = abs(value.translation.width)
                 let absDy = abs(value.translation.height)
+
                 if swipeAxis == nil && max(absDx, absDy) >= 12 {
                     swipeAxis = absDx > absDy ? .horizontal : .vertical
                 }
-                guard swipeAxis == .vertical, value.translation.height > 0 else { return }
+
+                guard swipeAxis == .vertical,
+                      value.translation.height > 0 else { return }
+
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
                 defer {
                     collapseOffset = 0
-                    swipeAxis = nil
+                    if swipeAxis == .vertical {
+                        swipeAxis = nil
+                    }
                 }
-                guard !showQueue, !showLyrics, !isCommittingSwipe, swipeAxis == .vertical else { return }
+
+                guard !showQueue,
+                      !showLyrics,
+                      !isCommittingSwipe,
+                      swipeAxis == .vertical else { return }
+
                 if value.translation.height > 140 {
                     onCollapse()
                 }
@@ -792,7 +827,7 @@ struct FullPlayerView: View {
         .frame(width: pageWidth, height: cardHeight, alignment: .center)
         .clipped()
         .contentShape(Rectangle())
-        .gesture(artworkSwipeGesture(pageWidth: pageWidth))
+        .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
         .onTapGesture {
             guard np.hasVideo else { return }
             showQueue = true
@@ -825,13 +860,13 @@ struct FullPlayerView: View {
         }
         .aspectRatio(artworkAspectRatio, contentMode: .fit)
         .frame(maxHeight: maxHeight)
-        .clipShape(shape)
         .shadow(
             color: Color.black.opacity(activeColorScheme == .light ? 0.18 : 0.42),
             radius: 22,
             x: 0,
             y: 12
         )
+        .clipShape(shape)
         .scaleEffect(np.isPlaying ? 1.0 : 0.78)
         .animation(.easeInOut(duration: 0.14), value: np.isPlaying)
         .padding(.horizontal, horizontalPadding)
@@ -840,6 +875,7 @@ struct FullPlayerView: View {
 
     private func artworkImage(_ uiImage: UIImage?) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
         return Group {
             if let uiImage {
                 Image(uiImage: uiImage)
@@ -884,9 +920,11 @@ struct FullPlayerView: View {
             .environment(\.colorScheme, activeColorScheme)
 
             HStack(spacing: 8) {
-                Text(DurationFormat.playbackTime(isEditingSlider
-                    ? TimeInterval(editingProgress) * np.duration
-                    : np.currentTime))
+                Text(DurationFormat.playbackTime(
+                    isEditingSlider
+                        ? TimeInterval(editingProgress) * np.duration
+                        : np.currentTime
+                ))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(secondaryForeground)
 
@@ -915,8 +953,14 @@ private extension Color {
         let top = UIColor(self)
         let bottom = UIColor(base)
 
-        var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0, ta: CGFloat = 0
-        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        var tr: CGFloat = 0
+        var tg: CGFloat = 0
+        var tb: CGFloat = 0
+        var ta: CGFloat = 0
+        var br: CGFloat = 0
+        var bg: CGFloat = 0
+        var bb: CGFloat = 0
+        var ba: CGFloat = 0
 
         guard top.getRed(&tr, green: &tg, blue: &tb, alpha: &ta),
               bottom.getRed(&br, green: &bg, blue: &bb, alpha: &ba) else {
@@ -925,7 +969,7 @@ private extension Color {
 
         let alpha = min(max(ta, 0), 1)
         let r = tr * alpha + br * (1 - alpha)
-        let g = tg * alpha + bg * (1 - alpha)
+        let g = tg * alpha + br * (1 - alpha)
         let b = tb * alpha + bb * (1 - alpha)
         return Color(red: Double(r), green: Double(g), blue: Double(b))
     }
