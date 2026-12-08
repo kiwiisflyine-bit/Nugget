@@ -36,6 +36,11 @@ struct CanvasVideoView: View {
                         withAnimation(.easeInOut(duration: 0.45)) {
                             revealed = true
                         }
+                    },
+                    onPlaybackFailed: {
+                        revealed = false
+                        clipURL = nil
+                        onCanvasResolved?(false)
                     }
                 )
                 .opacity(revealed ? 1 : 0)
@@ -57,8 +62,10 @@ struct CanvasVideoView: View {
             return
         }
 
+        var hadCachedClip = false
         if let cached = await CanvasRepository.shared.cachedClip(videoId: videoId) {
             guard !Task.isCancelled else { return }
+            hadCachedClip = true
             clipURL = cached.url
             onCanvasResolved?(true)
         }
@@ -70,7 +77,7 @@ struct CanvasVideoView: View {
             album: album
         ) else {
             guard !Task.isCancelled else { return }
-            if clipURL == nil {
+            if !hadCachedClip {
                 onCanvasResolved?(false)
             }
             return
@@ -137,6 +144,18 @@ final class CanvasPlayerPreloader {
         }
     }
 
+    func invalidate(url: URL) {
+        if preparedURL == url {
+            readinessObservation?.invalidate()
+            readinessObservation = nil
+            preparedPlayer?.pause()
+            looper = nil
+            preparedURL = nil
+            preparedPlayer = nil
+            prerollURL = nil
+        }
+    }
+
     func player(for url: URL) -> AVQueuePlayer {
         if preparedURL == url, let preparedPlayer {
             preparedPlayer.isMuted = true
@@ -170,9 +189,13 @@ private struct CanvasLooperView: UIViewRepresentable {
     let url: URL
     let isPlaying: Bool
     let onFirstFrame: () -> Void
+    let onPlaybackFailed: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onFirstFrame: onFirstFrame)
+        Coordinator(
+            onFirstFrame: onFirstFrame,
+            onPlaybackFailed: onPlaybackFailed
+        )
     }
 
     func makeUIView(context: Context) -> CanvasPlayerUIView {
@@ -217,15 +240,23 @@ private final class Coordinator {
     private weak var view: CanvasPlayerUIView?
     private var player: AVQueuePlayer?
     private var readyObservation: NSKeyValueObservation?
+    private var itemStatusObservation: NSKeyValueObservation?
     private var currentURL: URL?
     private var isPlaying = false
     private var didReportFirstFrame = false
+    private var didReportFailure = false
     private let onFirstFrame: () -> Void
+    private let onPlaybackFailed: () -> Void
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
+    private var failedObserver: NSObjectProtocol?
 
-    init(onFirstFrame: @escaping () -> Void) {
+    init(
+        onFirstFrame: @escaping () -> Void,
+        onPlaybackFailed: @escaping () -> Void
+    ) {
         self.onFirstFrame = onFirstFrame
+        self.onPlaybackFailed = onPlaybackFailed
 
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
@@ -247,6 +278,16 @@ private final class Coordinator {
                 player?.play()
             }
         }
+
+        failedObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleFailure()
+            }
+        }
     }
 
     deinit {
@@ -255,6 +296,9 @@ private final class Coordinator {
         }
         if let foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+        if let failedObserver {
+            NotificationCenter.default.removeObserver(failedObserver)
         }
     }
 
@@ -285,15 +329,28 @@ private final class Coordinator {
     func detach() {
         readyObservation?.invalidate()
         readyObservation = nil
+        itemStatusObservation?.invalidate()
+        itemStatusObservation = nil
         player?.pause()
         view?.playerLayer.player = nil
         player = nil
         currentURL = nil
     }
 
+    private func handleFailure() {
+        guard !didReportFailure else { return }
+        didReportFailure = true
+        if let url = currentURL {
+            CanvasPlayerPreloader.shared.invalidate(url: url)
+        }
+        detach()
+        onPlaybackFailed()
+    }
+
     private func rebuild(url: URL) {
         detach()
         didReportFirstFrame = false
+        didReportFailure = false
 
         let player = CanvasPlayerPreloader.shared.player(for: url)
         self.player = player
@@ -309,9 +366,21 @@ private final class Coordinator {
             guard layer.isReadyForDisplay else { return }
 
             Task { @MainActor [weak self] in
-                guard let self, !didReportFirstFrame else { return }
+                guard let self, !didReportFirstFrame, !didReportFailure else { return }
                 didReportFirstFrame = true
                 onFirstFrame()
+            }
+        }
+
+        if let item = player.currentItem {
+            itemStatusObservation = item.observe(
+                \.status,
+                options: [.initial, .new]
+            ) { [weak self] observedItem, _ in
+                guard observedItem.status == .failed else { return }
+                Task { @MainActor [weak self] in
+                    self?.handleFailure()
+                }
             }
         }
 
