@@ -475,9 +475,6 @@ struct FullPlayerView: View {
         horizontalPadding: CGFloat,
         pageWidth: CGFloat
     ) -> some View {
-        let fallbackSide = min(cardSide * 1.15, pageWidth - horizontalPadding * 1.4)
-        let fallbackShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-
         return ZStack {
             CanvasVideoView(
                 videoId: np.videoId,
@@ -498,17 +495,8 @@ struct FullPlayerView: View {
 
             if !hasActiveCanvasVideo {
                 artworkImage(currentTrackArtwork)
-                    .frame(width: fallbackSide, height: fallbackSide)
-                    .clipShape(fallbackShape)
-                    .shadow(
-                        color: Color.black.opacity(
-                            activeColorScheme == .light ? 0.16 : 0.38
-                        ),
-                        radius: 26,
-                        x: 0,
-                        y: 14
-                    )
-                    .offset(y: -52)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .allowsHitTesting(false)
             }
 
@@ -539,6 +527,7 @@ struct FullPlayerView: View {
             )
             .allowsHitTesting(false)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: artworkDragOffset)
         .contentShape(Rectangle())
         .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
@@ -548,7 +537,9 @@ struct FullPlayerView: View {
         horizontalPadding: CGFloat,
         isCompact: Bool
     ) -> some View {
-        VStack(spacing: 0) {
+        let canvasEdgeInset = max(12, horizontalPadding - 18)
+
+        return VStack(spacing: 0) {
             Spacer(minLength: 0)
 
             HStack(alignment: .bottom, spacing: 14) {
@@ -616,10 +607,10 @@ struct FullPlayerView: View {
                     .frame(width: 44, height: 44)
                 }
             }
-            .padding(.horizontal, horizontalPadding)
+            .padding(.horizontal, canvasEdgeInset)
             .padding(.bottom, isCompact ? 10 : 14)
 
-            progressSlider(horizontalPadding: horizontalPadding)
+            progressSlider(horizontalPadding: canvasEdgeInset)
                 .padding(.top, 2)
                 .padding(.bottom, isCompact ? 8 : 12)
 
