@@ -23,6 +23,7 @@ struct FullPlayerView: View {
     @State private var queuePullOffset: CGFloat = 0
     @State private var subviewDismissOffset: CGFloat = 0
     @State private var isCanvasMode = false
+    @State private var hasActiveCanvasVideo = false
     @ObservedObject private var likeStore = LikeStore.shared
 
     private var isYouTubeLiked: Bool {
@@ -240,6 +241,10 @@ struct FullPlayerView: View {
         !showQueue
     }
 
+    private var showsCanvasScreen: Bool {
+        isCanvasMode && settings.canvasEnabled && !np.isVideoMode
+    }
+
     var body: some View {
         ZStack(alignment: .center) {
             GeometryReader { geometry in
@@ -261,16 +266,17 @@ struct FullPlayerView: View {
                         .clipped()
                         .ignoresSafeArea()
 
-                    if isCanvasMode,
-                       settings.canvasEnabled,
-                       np.isVideoMode == false {
-                        canvasPlayerBackground
-                            .frame(
-                                width: geometry.size.width,
-                                height: geometry.size.height
-                            )
-                            .allowsHitTesting(false)
-                            .ignoresSafeArea()
+                    if showsCanvasScreen {
+                        canvasPlayerBackground(
+                            cardSide: cardSide,
+                            horizontalPadding: horizontalPadding,
+                            pageWidth: geometry.size.width
+                        )
+                        .frame(
+                            width: geometry.size.width,
+                            height: geometry.size.height
+                        )
+                        .ignoresSafeArea()
                     }
 
                     VStack(spacing: 0) {
@@ -314,23 +320,24 @@ struct FullPlayerView: View {
                             )
                             .offset(y: subviewDismissOffset)
 
+                        } else if showsCanvasScreen {
+                            canvasControlsOverlay(
+                                horizontalPadding: horizontalPadding,
+                                isCompact: isCompact
+                            )
+
                         } else {
-                            if isCanvasMode {
-                                Spacer(minLength: 0)
-                                    .frame(height: max(0, cardSide - 80))
-                            } else {
-                                Spacer(minLength: isCompact ? 1 : 4)
+                            Spacer(minLength: isCompact ? 1 : 4)
 
-                                artworkPager(
-                                    cardSide: cardSide,
-                                    horizontalPadding: horizontalPadding,
-                                    pageWidth: geometry.size.width
-                                )
-                            }
+                            artworkPager(
+                                cardSide: cardSide,
+                                horizontalPadding: horizontalPadding,
+                                pageWidth: geometry.size.width
+                            )
 
-                            Spacer(minLength: isCanvasMode ? 8 : (isCompact ? 8 : 14))
+                            Spacer(minLength: isCompact ? 8 : 14)
 
-                            titleAndActionsRow
+                            titleAndActionsRow(showSmallArtwork: false)
                                 .padding(.horizontal, horizontalPadding)
                                 .padding(.bottom, isCompact ? 8 : 12)
 
@@ -371,6 +378,14 @@ struct FullPlayerView: View {
                         maxHeight: .infinity,
                         alignment: .top
                     )
+                    .allowsHitTesting(!showsCanvasScreen)
+                    .overlay(alignment: .top) {
+                        if showsCanvasScreen {
+                            topBar(horizontalPadding: horizontalPadding)
+                                .padding(.top, 56)
+                                .padding(.bottom, 4)
+                        }
+                    }
                     .offset(y: queuePullOffset)
                     .overlay(alignment: .bottom) {
                         if canPullUpToQueue {
@@ -399,7 +414,7 @@ struct FullPlayerView: View {
         .simultaneousGesture(collapseDrag)
         .onChange(of: np.videoId) { _, _ in
             np.isVideoMode = false
-            isCanvasMode = false
+            hasActiveCanvasVideo = false
             showLyrics = false
             queuePullOffset = 0
             subviewDismissOffset = 0
@@ -408,6 +423,12 @@ struct FullPlayerView: View {
             refreshNeighborArtworks()
             np.preloadNeighborArtwork()
             preloadLyrics()
+        }
+        .onChange(of: np.isVideoMode) { _, isVideo in
+            if isVideo {
+                isCanvasMode = false
+                hasActiveCanvasVideo = false
+            }
         }
         .onChange(of: np.queueSongs.count) { _, _ in
             refreshNeighborArtworks()
@@ -431,6 +452,7 @@ struct FullPlayerView: View {
         .onChange(of: settings.canvasEnabled) { _, enabled in
             if !enabled {
                 isCanvasMode = false
+                hasActiveCanvasVideo = false
             }
         }
         .task {
@@ -456,8 +478,15 @@ struct FullPlayerView: View {
         )
     }
 
-    private var canvasPlayerBackground: some View {
-        ZStack(alignment: .top) {
+    private func canvasPlayerBackground(
+        cardSide: CGFloat,
+        horizontalPadding: CGFloat,
+        pageWidth: CGFloat
+    ) -> some View {
+        let fallbackSide = min(cardSide * 1.12, pageWidth - horizontalPadding * 1.5)
+        let fallbackShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+
+        return ZStack {
             CanvasVideoView(
                 videoId: np.videoId,
                 title: np.title,
@@ -469,15 +498,27 @@ struct FullPlayerView: View {
                     canvasDominantColors = colors
                 },
                 onCanvasResolved: { resolved in
-                    if !resolved {
-                        withAnimation(.easeInOut(duration: 0.24)) {
-                            isCanvasMode = false
-                        }
-                    }
+                    hasActiveCanvasVideo = resolved
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
+
+            if !hasActiveCanvasVideo {
+                artworkImage(currentTrackArtwork)
+                    .frame(width: fallbackSide, height: fallbackSide)
+                    .clipShape(fallbackShape)
+                    .shadow(
+                        color: Color.black.opacity(
+                            activeColorScheme == .light ? 0.16 : 0.38
+                        ),
+                        radius: 26,
+                        x: 0,
+                        y: 14
+                    )
+                    .offset(y: -48)
+                    .allowsHitTesting(false)
+            }
 
             LinearGradient(
                 stops: [
@@ -485,14 +526,14 @@ struct FullPlayerView: View {
                     .init(
                         color: (activeColorScheme == .light
                             ? Color.white
-                            : Color.black).opacity(0.05),
-                        location: 0.48
+                            : Color.black).opacity(0.08),
+                        location: 0.44
                     ),
                     .init(
                         color: (activeColorScheme == .light
                             ? Color.white
-                            : Color.black).opacity(0.82),
-                        location: 0.70
+                            : Color.black).opacity(0.76),
+                        location: 0.68
                     ),
                     .init(
                         color: activeColorScheme == .light
@@ -506,6 +547,120 @@ struct FullPlayerView: View {
             )
             .allowsHitTesting(false)
         }
+        .offset(x: artworkDragOffset)
+        .contentShape(Rectangle())
+        .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
+    }
+
+    private func canvasControlsOverlay(
+        horizontalPadding: CGFloat,
+        isCompact: Bool
+    ) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            isCanvasMode = false
+                        }
+                    } label: {
+                        artworkImage(currentTrackArtwork)
+                            .frame(width: 52, height: 52)
+                            .clipShape(
+                                RoundedRectangle(
+                                    cornerRadius: 9,
+                                    style: .continuous
+                                )
+                            )
+                            .shadow(
+                                color: .black.opacity(
+                                    activeColorScheme == .light ? 0.14 : 0.32
+                                ),
+                                radius: 6,
+                                y: 3
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Exit Spotify Canvas to artwork view")
+
+                    PlayerTitleBlock(
+                        title: np.title,
+                        artist: np.displayArtist,
+                        spacing: 4,
+                        titleFont: .title3.weight(.semibold),
+                        titleHeight: 28,
+                        titleColor: primaryForeground,
+                        artistColor: secondaryForeground,
+                        badge: nil,
+                        is256AAC: false,
+                        isDownloaded: false,
+                        showsBadge: false,
+                        placesBadgeOnTrailingEdge: false,
+                        resetKey: "\(np.videoId ?? "")-\(np.queueIndex)",
+                        onTitleTap: nil
+                    )
+                    .foregroundStyle(primaryForeground)
+                    .tint(primaryForeground)
+                    .environment(\.colorScheme, activeColorScheme)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .center, spacing: 14) {
+                    verticalSecondaryActionsColumn
+
+                    PlayerLikeButton(
+                        isYouTubeLiked: isYouTubeLiked,
+                        isSpotifyLiked: isSpotifyLiked,
+                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                        activeColor: primaryForeground,
+                        inactiveColor: primaryForeground,
+                        fontSize: 26
+                    ) {
+                        guard let song = np.currentSong else { return }
+                        Task { await likeStore.toggle(song: song) }
+                    }
+                    .frame(width: 44, height: 44)
+                }
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.bottom, isCompact ? 10 : 14)
+
+            progressSlider(horizontalPadding: horizontalPadding)
+                .padding(.top, 2)
+                .padding(.bottom, isCompact ? 8 : 12)
+
+            PlaybackControlsRow(
+                isPlaying: np.isPlaying,
+                hasPrevious: np.hasPrevious,
+                hasNext: np.hasNext,
+                onPrevious: { np.playPrevious() },
+                onPlayPause: { player.togglePlayPause() },
+                onNext: { np.playNext() }
+            )
+            .foregroundStyle(primaryForeground)
+            .tint(primaryForeground)
+            .environment(\.colorScheme, activeColorScheme)
+            .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
+            .scaleEffect(isCompact ? 0.94 : 1)
+            .padding(.bottom, isCompact ? 26 : 36)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    private var verticalSecondaryActionsColumn: some View {
+        SecondaryActionsRow(
+            showLyrics: $showLyrics,
+            isShuffleOn: $np.isShuffleOn
+        )
+        .labelStyle(.iconOnly)
+        .foregroundStyle(secondaryForeground)
+        .tint(primaryForeground)
+        .environment(\.colorScheme, activeColorScheme)
+        .fixedSize(horizontal: true, vertical: false)
+        .rotationEffect(.degrees(-90))
+        .frame(width: 44, height: 132)
     }
 
     private func bottomQueuePullZone(screenHeight: CGFloat) -> some View {
@@ -903,9 +1058,9 @@ struct FullPlayerView: View {
         }
     }
 
-    private var titleAndActionsRow: some View {
+    private func titleAndActionsRow(showSmallArtwork: Bool) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            if isCanvasMode {
+            if showSmallArtwork {
                 Button {
                     withAnimation(.easeInOut(duration: 0.3)) {
                         isCanvasMode = false
