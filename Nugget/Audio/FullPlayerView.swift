@@ -15,7 +15,9 @@ struct FullPlayerView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     private let player = PlayerController.shared
     @Bindable private var np = NowPlaying.shared
-    @AppStorage("fullPlayer.audioBadgeHidden") private var isAudioBadgeHiddenByUser = false
+    @AppStorage("fullPlayer.audioBadgeHidden")
+    private var isAudioBadgeHiddenByUser = false
+
     @State private var editingProgress: Float = 0
     @State private var isEditingSlider = false
     @State private var collapseOffset: CGFloat = 0
@@ -23,10 +25,12 @@ struct FullPlayerView: View {
     @State private var subviewDismissOffset: CGFloat = 0
 
     @ObservedObject private var likeStore = LikeStore.shared
+
     private var isYouTubeLiked: Bool {
         guard let song = np.currentSong else { return false }
         return likeStore.isYouTubeLiked(videoId: song.videoId)
     }
+
     private var isSpotifyLiked: Bool {
         guard let song = np.currentSong else { return false }
         return likeStore.isSpotifyLiked(videoId: song.videoId)
@@ -54,7 +58,9 @@ struct FullPlayerView: View {
     }
 
     private var trimmedAlbumTitle: String? {
-        let album = np.albumTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let album = np.albumTitle.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
         return album.isEmpty ? nil : album
     }
 
@@ -62,21 +68,31 @@ struct FullPlayerView: View {
         if np.isAlbumQueue, let album = trimmedAlbumTitle {
             return album
         }
-        if let contextTitle = np.playbackContextTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+
+        if let contextTitle = np.playbackContextTitle?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
            !contextTitle.isEmpty {
             let lowerContext = contextTitle.lowercased()
-            let lowerTitle = np.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if lowerContext == "\(lowerTitle) mix", let album = trimmedAlbumTitle {
+            let lowerTitle = np.title
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+
+            if lowerContext == "\(lowerTitle) mix",
+               let album = trimmedAlbumTitle {
                 return album
             }
+
             return contextTitle
         }
+
         if let album = trimmedAlbumTitle {
             return album
         }
+
         if !np.title.isEmpty {
             return "\(np.title) mix"
         }
+
         return ""
     }
 
@@ -91,21 +107,31 @@ struct FullPlayerView: View {
     }
 
     private var effectiveAudioBadge: String? {
-        if let track = currentTrackDownload, let badge = track.audioBadgeText, !badge.isEmpty {
+        if let track = currentTrackDownload,
+           let badge = track.audioBadgeText,
+           !badge.isEmpty {
             return badge
         }
-        if let badge = np.audioBadge, !badge.isEmpty {
+
+        if let badge = np.audioBadge,
+           !badge.isEmpty {
             return badge
         }
+
         return nil
     }
 
     private var seekbarStatusText: String? {
         guard !isAudioBadgeHiddenByUser else { return nil }
-        guard let badge = effectiveAudioBadge?.uppercased(), !badge.isEmpty else {
+
+        guard let badge = effectiveAudioBadge?.uppercased(),
+              !badge.isEmpty else {
             return isCurrentSongDownloaded ? "SAVED" : nil
         }
-        return isCurrentSongDownloaded ? "\(badge) | Saved" : badge
+
+        return isCurrentSongDownloaded
+            ? "\(badge) | Saved"
+            : badge
     }
 
     private var activeColorScheme: ColorScheme {
@@ -113,7 +139,8 @@ struct FullPlayerView: View {
     }
 
     private var isLightTheme: Bool {
-        !(np.isVideoMode && np.hasVideo) && activeColorScheme == .light
+        !(np.isVideoMode && np.hasVideo) &&
+        activeColorScheme == .light
     }
 
     private var primaryForeground: Color {
@@ -121,11 +148,15 @@ struct FullPlayerView: View {
     }
 
     private var secondaryForeground: Color {
-        isLightTheme ? Color.black.opacity(0.65) : Color.white.opacity(0.65)
+        isLightTheme
+            ? Color.black.opacity(0.65)
+            : Color.white.opacity(0.65)
     }
 
     private var mutedGreyText: Color {
-        isLightTheme ? Color.black.opacity(0.45) : Color.white.opacity(0.45)
+        isLightTheme
+            ? Color.black.opacity(0.45)
+            : Color.white.opacity(0.45)
     }
 
     private var accentSeedColor: Color {
@@ -136,6 +167,7 @@ struct FullPlayerView: View {
     private var tintedBackgroundGradient: LinearGradient {
         if activeColorScheme == .light {
             let base = Color(red: 0.96, green: 0.96, blue: 0.98)
+
             return LinearGradient(
                 colors: [
                     accentSeedColor.opacity(0.32).blended(over: base),
@@ -146,6 +178,7 @@ struct FullPlayerView: View {
             )
         } else {
             let base = Color(red: 0.07, green: 0.07, blue: 0.09)
+
             return LinearGradient(
                 colors: [
                     accentSeedColor.opacity(0.48).blended(over: base),
@@ -159,14 +192,23 @@ struct FullPlayerView: View {
 
     private var blurOverlay: LinearGradient {
         let blur = min(max(settings.playerBlurIntensity, 0), 1)
-        let seeThrough = min(max(settings.playerTransparentIntensity, 0), 1)
-        let scrimFactor = (1.0 - seeThrough * 0.65) * (0.45 + blur * 0.45)
+        let seeThrough = min(
+            max(settings.playerTransparentIntensity, 0),
+            1
+        )
+        let scrimFactor =
+            (1.0 - seeThrough * 0.65) *
+            (0.45 + blur * 0.45)
 
         if activeColorScheme == .light {
             return LinearGradient(
                 colors: [
-                    Color.white.opacity(min(0.92, 0.16 + scrimFactor * 0.45)),
-                    Color.white.opacity(min(0.96, 0.24 + scrimFactor * 0.55))
+                    Color.white.opacity(
+                        min(0.92, 0.16 + scrimFactor * 0.45)
+                    ),
+                    Color.white.opacity(
+                        min(0.96, 0.24 + scrimFactor * 0.55)
+                    )
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -174,8 +216,12 @@ struct FullPlayerView: View {
         } else {
             return LinearGradient(
                 colors: [
-                    Color.black.opacity(min(0.92, 0.20 + scrimFactor * 0.48)),
-                    Color.black.opacity(min(0.96, 0.30 + scrimFactor * 0.58))
+                    Color.black.opacity(
+                        min(0.92, 0.20 + scrimFactor * 0.48)
+                    ),
+                    Color.black.opacity(
+                        min(0.96, 0.30 + scrimFactor * 0.58)
+                    )
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -184,24 +230,34 @@ struct FullPlayerView: View {
     }
 
     private var currentTrackArtwork: UIImage? {
-        if let current = np.thumbnailUIImage {
-            return current
+        guard let currentSong = np.currentSong else {
+            return nil
         }
-        if let url = artworkURL(for: np.currentSong),
+
+        if np.thumbnailUIImage != nil,
+           np.currentSong?.videoId == np.videoId {
+            return np.thumbnailUIImage
+        }
+
+        if let url = artworkURL(for: currentSong),
            let cached = ArtworkLoader.cachedImage(for: url) {
             return cached
         }
+
         return nil
     }
 
     private var canPullUpToQueue: Bool {
-        !showLyrics && !(np.isVideoMode && np.hasVideo) && !showQueue
+        !showLyrics &&
+        !(np.isVideoMode && np.hasVideo) &&
+        !showQueue
     }
 
     var body: some View {
         ZStack(alignment: .center) {
             GeometryReader { geometry in
-                let horizontalPadding: CGFloat = geometry.size.width < 375 ? 24 : 32
+                let horizontalPadding: CGFloat =
+                    geometry.size.width < 375 ? 24 : 32
                 let isCompact = geometry.size.height < 700
                 let cardSide = min(
                     geometry.size.width - horizontalPadding * 2,
@@ -211,7 +267,10 @@ struct FullPlayerView: View {
 
                 ZStack(alignment: .center) {
                     playerBackground
-                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .frame(
+                            width: geometry.size.width,
+                            height: geometry.size.height
+                        )
                         .clipped()
                         .ignoresSafeArea()
 
@@ -225,11 +284,17 @@ struct FullPlayerView: View {
                                 showLyrics: $showLyrics,
                                 dragDismissOffset: $subviewDismissOffset,
                                 pendingRoute: $pendingRoute,
-                                progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
+                                progressSlider: {
+                                    progressSlider(
+                                        horizontalPadding: horizontalPadding
+                                    )
+                                }
                             )
                             .offset(y: subviewDismissOffset)
+
                         } else if np.isVideoMode && np.hasVideo {
                             musicVideoContent
+
                         } else if showQueue {
                             QueueView(
                                 showQueue: $showQueue,
@@ -246,9 +311,14 @@ struct FullPlayerView: View {
                                     }
                                 },
                                 pendingRoute: $pendingRoute,
-                                progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
+                                progressSlider: {
+                                    progressSlider(
+                                        horizontalPadding: horizontalPadding
+                                    )
+                                }
                             )
                             .offset(y: subviewDismissOffset)
+
                         } else {
                             Spacer(minLength: isCompact ? 1 : 4)
 
@@ -264,22 +334,36 @@ struct FullPlayerView: View {
                                 .padding(.horizontal, horizontalPadding)
                                 .padding(.bottom, isCompact ? 8 : 12)
 
-                            progressSlider(horizontalPadding: horizontalPadding)
-                                .padding(.top, 2)
-                                .padding(.bottom, isCompact ? 6 : 10)
+                            progressSlider(
+                                horizontalPadding: horizontalPadding
+                            )
+                            .padding(.top, 2)
+                            .padding(.bottom, isCompact ? 6 : 10)
 
                             PlaybackControlsRow(
                                 isPlaying: np.isPlaying,
                                 hasPrevious: np.hasPrevious,
                                 hasNext: np.hasNext,
-                                onPrevious: { np.playPrevious() },
-                                onPlayPause: { player.togglePlayPause() },
-                                onNext: { np.playNext() }
+                                onPrevious: {
+                                    np.playPrevious()
+                                },
+                                onPlayPause: {
+                                    player.togglePlayPause()
+                                },
+                                onNext: {
+                                    np.playNext()
+                                }
                             )
                             .foregroundStyle(primaryForeground)
                             .tint(primaryForeground)
-                            .environment(\.colorScheme, activeColorScheme)
-                            .animation(.easeInOut(duration: 0.16), value: np.isPlaying)
+                            .environment(
+                                \.colorScheme,
+                                activeColorScheme
+                            )
+                            .animation(
+                                .easeInOut(duration: 0.16),
+                                value: np.isPlaying
+                            )
                             .scaleEffect(isCompact ? 0.94 : 1)
                             .padding(.bottom, isCompact ? 2 : 8)
 
@@ -289,35 +373,67 @@ struct FullPlayerView: View {
                             )
                             .foregroundStyle(secondaryForeground)
                             .tint(primaryForeground)
-                            .environment(\.colorScheme, activeColorScheme)
-                            .padding(.horizontal, horizontalPadding - 10)
+                            .environment(
+                                \.colorScheme,
+                                activeColorScheme
+                            )
+                            .padding(
+                                .horizontal,
+                                horizontalPadding - 10
+                            )
                             .scaleEffect(isCompact ? 0.94 : 1)
 
                             Spacer(minLength: isCompact ? 4 : 8)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .top
+                    )
                     .offset(y: queuePullOffset)
                     .overlay(alignment: .bottom) {
                         if canPullUpToQueue {
-                            bottomQueuePullZone(screenHeight: geometry.size.height)
+                            bottomQueuePullZone(
+                                screenHeight: geometry.size.height
+                            )
                         }
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
         .foregroundStyle(primaryForeground)
         .tint(primaryForeground)
         .environment(\.colorScheme, activeColorScheme)
         .toolbar(.hidden, for: .tabBar)
         .ignoresSafeArea()
         .offset(y: collapseOffset)
-        .animation(swipeAxis == .vertical ? nil : .easeInOut(duration: 0.24), value: collapseOffset)
-        .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
-        .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
-        .animation(.easeInOut(duration: 0.24), value: showQueue)
-        .animation(.easeInOut(duration: 0.24), value: showLyrics)
+        .animation(
+            swipeAxis == .vertical
+                ? nil
+                : .easeInOut(duration: 0.24),
+            value: collapseOffset
+        )
+        .animation(
+            .easeInOut(duration: 0.24),
+            value: queuePullOffset
+        )
+        .animation(
+            .easeInOut(duration: 0.24),
+            value: subviewDismissOffset
+        )
+        .animation(
+            .easeInOut(duration: 0.24),
+            value: showQueue
+        )
+        .animation(
+            .easeInOut(duration: 0.24),
+            value: showLyrics
+        )
         .simultaneousGesture(collapseDrag)
         .onChange(of: np.videoId) { _, _ in
             np.isVideoMode = false
@@ -343,7 +459,9 @@ struct FullPlayerView: View {
         .onChange(of: showQueue) { _, newValue in
             queuePullOffset = 0
             subviewDismissOffset = 0
-            if newValue { np.preloadNeighborArtwork() }
+            if newValue {
+                np.preloadNeighborArtwork()
+            }
         }
         .onChange(of: showLyrics) { _, _ in
             subviewDismissOffset = 0
@@ -352,10 +470,17 @@ struct FullPlayerView: View {
             refreshNeighborArtworks()
             np.preloadNeighborArtwork()
         }
-        .task(id: np.videoId) { preloadLyrics() }
+        .task(id: np.videoId) {
+            preloadLyrics()
+        }
         .sheet(isPresented: $showSongMenu) {
             if let song = np.currentSong {
-                PlayerMenuSheet(song: song, onCollapseRequest: { onCollapse() })
+                PlayerMenuSheet(
+                    song: song,
+                    onCollapseRequest: {
+                        onCollapse()
+                    }
+                )
             }
         }
         .background(
@@ -364,8 +489,11 @@ struct FullPlayerView: View {
         )
     }
 
-    private func bottomQueuePullZone(screenHeight: CGFloat) -> some View {
+    private func bottomQueuePullZone(
+        screenHeight: CGFloat
+    ) -> some View {
         let bandHeight: CGFloat = 76
+
         return Color.clear
             .frame(height: bandHeight)
             .frame(maxWidth: .infinity)
@@ -374,16 +502,33 @@ struct FullPlayerView: View {
                 DragGesture(minimumDistance: 10)
                     .onChanged { value in
                         guard value.translation.height < 0,
-                              abs(value.translation.height) > abs(value.translation.width) else { return }
-                        queuePullOffset = max(-screenHeight * 0.28, value.translation.height * 0.45)
+                              abs(value.translation.height) >
+                              abs(value.translation.width) else {
+                            return
+                        }
+
+                        queuePullOffset =
+                            max(
+                                -screenHeight * 0.28,
+                                value.translation.height * 0.45
+                            )
                     }
                     .onEnded { value in
-                        let isUpwardVertical = value.translation.height < 0 &&
-                            abs(value.translation.height) > abs(value.translation.width)
-                        let shouldOpenQueue = isUpwardVertical &&
-                            (value.translation.height < -48 || value.predictedEndTranslation.height < -90)
+                        let isUpwardVertical =
+                            value.translation.height < 0 &&
+                            abs(value.translation.height) >
+                            abs(value.translation.width)
+
+                        let shouldOpenQueue =
+                            isUpwardVertical &&
+                            (
+                                value.translation.height < -48 ||
+                                value.predictedEndTranslation.height < -90
+                            )
+
                         withAnimation(.easeInOut(duration: 0.24)) {
                             queuePullOffset = 0
+
                             if shouldOpenQueue {
                                 showQueue = true
                             }
@@ -392,7 +537,9 @@ struct FullPlayerView: View {
             )
     }
 
-    private func topBar(horizontalPadding: CGFloat) -> some View {
+    private func topBar(
+        horizontalPadding: CGFloat
+    ) -> some View {
         HStack(spacing: 12) {
             Button {
                 if showLyrics {
@@ -401,7 +548,12 @@ struct FullPlayerView: View {
                         showLyrics = false
                     }
                 } else {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                    withAnimation(
+                        .spring(
+                            response: 0.4,
+                            dampingFraction: 0.85
+                        )
+                    ) {
                         onCollapse()
                     }
                 }
@@ -413,7 +565,11 @@ struct FullPlayerView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(showLyrics ? "Close lyrics" : "Collapse player")
+            .accessibilityLabel(
+                showLyrics
+                    ? "Close lyrics"
+                    : "Collapse player"
+            )
 
             Text(topHeaderTitle)
                 .font(.subheadline.weight(.semibold))
@@ -435,14 +591,20 @@ struct FullPlayerView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(primaryForeground)
                 .tint(primaryForeground)
-                .environment(\.colorScheme, activeColorScheme)
+                .environment(
+                    \.colorScheme,
+                    activeColorScheme
+                )
                 .accessibilityLabel("More options")
             } else {
                 Color.clear
                     .frame(width: 44, height: 44)
             }
         }
-        .padding(.horizontal, max(12, horizontalPadding - 12))
+        .padding(
+            .horizontal,
+            max(12, horizontalPadding - 12)
+        )
     }
 
     @ViewBuilder
@@ -452,40 +614,81 @@ struct FullPlayerView: View {
         } else {
             switch settings.playerBackgroundStyle {
             case .solid:
-                activeColorScheme == .light ? Color.white : Color.black
+                activeColorScheme == .light
+                    ? Color.white
+                    : Color.black
 
             case .tinted:
                 ZStack {
                     tintedBackgroundGradient
+
                     Circle()
                         .fill(accentSeedColor)
                         .frame(width: 420, height: 420)
                         .blur(radius: 120)
-                        .opacity(activeColorScheme == .light ? 0.22 : 0.36)
+                        .opacity(
+                            activeColorScheme == .light
+                                ? 0.22
+                                : 0.36
+                        )
                         .offset(y: -150)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
                 .clipped()
-                .animation(.easeInOut(duration: 0.45), value: np.videoId)
+                .animation(
+                    .easeInOut(duration: 0.45),
+                    value: np.videoId
+                )
 
             case .blur:
-                let blurIntensity = min(max(settings.playerBlurIntensity, 0), 1)
-                let transparentIntensity = min(max(settings.playerTransparentIntensity, 0), 1)
+                let blurIntensity = min(
+                    max(settings.playerBlurIntensity, 0),
+                    1
+                )
+                let transparentIntensity = min(
+                    max(settings.playerTransparentIntensity, 0),
+                    1
+                )
+
                 ZStack {
                     Rectangle()
-                        .fill(materialForBlurIntensity(blurIntensity))
-                        .opacity(max(0.25, 1.0 - transparentIntensity * 0.55))
+                        .fill(
+                            materialForBlurIntensity(
+                                blurIntensity
+                            )
+                        )
+                        .opacity(
+                            max(
+                                0.25,
+                                1.0 - transparentIntensity * 0.55
+                            )
+                        )
+
                     blurOverlay
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
                 .ignoresSafeArea()
-                .animation(.easeInOut(duration: 0.25), value: blurIntensity)
-                .animation(.easeInOut(duration: 0.25), value: transparentIntensity)
+                .animation(
+                    .easeInOut(duration: 0.25),
+                    value: blurIntensity
+                )
+                .animation(
+                    .easeInOut(duration: 0.25),
+                    value: transparentIntensity
+                )
             }
         }
     }
 
-    private func materialForBlurIntensity(_ intensity: Double) -> Material {
+    private func materialForBlurIntensity(
+        _ intensity: Double
+    ) -> Material {
         switch intensity {
         case ..<0.34:
             return .ultraThinMaterial
@@ -498,35 +701,53 @@ struct FullPlayerView: View {
 
     private var activeQueueIndex: Int {
         if let videoId = np.videoId,
-           let idx = np.queueSongs.firstIndex(where: { $0.videoId == videoId }) {
+           let idx = np.queueSongs.firstIndex(
+               where: { $0.videoId == videoId }
+           ) {
             return idx
         }
+
         return np.queueIndex
     }
 
     private var prevQueueSong: SongItem? {
         let idx = activeQueueIndex - 1
-        guard np.queueSongs.indices.contains(idx) else { return nil }
+        guard np.queueSongs.indices.contains(idx) else {
+            return nil
+        }
         return np.queueSongs[idx]
     }
 
     private var nextQueueSong: SongItem? {
         let idx = activeQueueIndex + 1
-        guard np.queueSongs.indices.contains(idx) else { return nil }
+        guard np.queueSongs.indices.contains(idx) else {
+            return nil
+        }
         return np.queueSongs[idx]
     }
 
-    private func artworkURL(for song: SongItem?) -> URL? {
+    private func artworkURL(
+        for song: SongItem?
+    ) -> URL? {
         guard let song else { return nil }
+
         let targetString: String? = {
-            if let thumb = song.thumbnailUrl, !thumb.isEmpty {
+            if let thumb = song.thumbnailUrl,
+               !thumb.isEmpty {
                 return ArtworkURLs.highRes(thumb) ?? thumb
             }
+
             return SpotifyTrackMatcher.isSyntheticId(song.videoId)
                 ? nil
-                : NowPlaying.artworkURL(for: song.videoId)
+                : NowPlaying.artworkURL(
+                    for: song.videoId
+                )
         }()
-        guard let targetString else { return nil }
+
+        guard let targetString else {
+            return nil
+        }
+
         return URL(string: targetString)
     }
 
@@ -536,12 +757,18 @@ struct FullPlayerView: View {
 
         if let prevURL = artworkURL(for: prevSong) {
             prevArtwork = ArtworkLoader.cachedImage(for: prevURL)
+
             if prevArtwork == nil {
                 let targetId = prevSong?.videoId
+
                 Task {
-                    if let img = try? await ArtworkLoader.image(for: prevURL),
+                    if let img = try? await ArtworkLoader.image(
+                        for: prevURL
+                    ),
                        prevQueueSong?.videoId == targetId {
-                        await MainActor.run { prevArtwork = img }
+                        await MainActor.run {
+                            prevArtwork = img
+                        }
                     }
                 }
             }
@@ -551,12 +778,18 @@ struct FullPlayerView: View {
 
         if let nextURL = artworkURL(for: nextSong) {
             nextArtwork = ArtworkLoader.cachedImage(for: nextURL)
+
             if nextArtwork == nil {
                 let targetId = nextSong?.videoId
+
                 Task {
-                    if let img = try? await ArtworkLoader.image(for: nextURL),
+                    if let img = try? await ArtworkLoader.image(
+                        for: nextURL
+                    ),
                        nextQueueSong?.videoId == targetId {
-                        await MainActor.run { nextArtwork = img }
+                        await MainActor.run {
+                            nextArtwork = img
+                        }
                     }
                 }
             }
@@ -565,84 +798,132 @@ struct FullPlayerView: View {
         }
     }
 
-    private func artworkSwipeGesture(pageWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .local)
-            .onChanged { value in
-                guard settings.artworkSwipeNavigation,
-                      !isCommittingSwipe,
-                      swipeAxis != .vertical else { return }
+    private func artworkSwipeGesture(
+        pageWidth: CGFloat
+    ) -> some Gesture {
+        DragGesture(
+            minimumDistance: 8,
+            coordinateSpace: .local
+        )
+        .onChanged { value in
+            guard settings.artworkSwipeNavigation,
+                  !isCommittingSwipe,
+                  swipeAxis != .vertical else {
+                return
+            }
 
-                if swipeAxis == nil {
-                    let absDx = abs(value.translation.width)
-                    let absDy = abs(value.translation.height)
-                    if max(absDx, absDy) >= 10 {
-                        swipeAxis = absDx > absDy ? .horizontal : .vertical
-                    }
-                }
+            if swipeAxis == nil {
+                let absDx = abs(value.translation.width)
+                let absDy = abs(value.translation.height)
 
-                guard swipeAxis == .horizontal else { return }
-
-                let dx = value.translation.width
-                if dx < 0 {
-                    artworkDragOffset = np.hasNext
-                        ? max(-pageWidth, dx)
-                        : max(-24, dx * 0.2)
-                } else if dx > 0 {
-                    artworkDragOffset = np.hasPrevious
-                        ? min(pageWidth, dx)
-                        : min(24, dx * 0.2)
+                if max(absDx, absDy) >= 10 {
+                    swipeAxis = absDx > absDy
+                        ? .horizontal
+                        : .vertical
                 }
             }
-            .onEnded { value in
-                guard !isCommittingSwipe else { return }
 
-                let lockedAxis = swipeAxis
-                swipeAxis = nil
+            guard swipeAxis == .horizontal else {
+                return
+            }
 
-                guard settings.artworkSwipeNavigation, lockedAxis == .horizontal else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        artworkDragOffset = 0
-                    }
-                    return
+            let dx = value.translation.width
+
+            if dx < 0 {
+                artworkDragOffset = np.hasNext
+                    ? max(-pageWidth, dx)
+                    : max(-24, dx * 0.2)
+            } else if dx > 0 {
+                artworkDragOffset = np.hasPrevious
+                    ? min(pageWidth, dx)
+                    : min(24, dx * 0.2)
+            }
+        }
+        .onEnded { value in
+            guard !isCommittingSwipe else {
+                return
+            }
+
+            let lockedAxis = swipeAxis
+            swipeAxis = nil
+
+            guard settings.artworkSwipeNavigation,
+                  lockedAxis == .horizontal else {
+                withAnimation(
+                    .spring(
+                        response: 0.3,
+                        dampingFraction: 0.85
+                    )
+                ) {
+                    artworkDragOffset = 0
                 }
+                return
+            }
 
-                let dx = value.translation.width
-                let predDx = value.predictedEndTranslation.width
-                let threshold = pageWidth * 0.45
+            let dx = value.translation.width
+            let predDx = value.predictedEndTranslation.width
+            let threshold = pageWidth * 0.45
 
-                if np.hasNext && (dx <= -threshold || predDx <= -pageWidth * 0.55) {
-                    commitSwipe(to: .next, pageWidth: pageWidth)
-                } else if np.hasPrevious && (dx >= threshold || predDx >= pageWidth * 0.55) {
-                    commitSwipe(to: .previous, pageWidth: pageWidth)
-                } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        artworkDragOffset = 0
-                    }
+            if np.hasNext &&
+                (dx <= -threshold ||
+                 predDx <= -pageWidth * 0.55) {
+                commitSwipe(
+                    to: .next,
+                    pageWidth: pageWidth
+                )
+            } else if np.hasPrevious &&
+                (dx >= threshold ||
+                 predDx >= pageWidth * 0.55) {
+                commitSwipe(
+                    to: .previous,
+                    pageWidth: pageWidth
+                )
+            } else {
+                withAnimation(
+                    .spring(
+                        response: 0.3,
+                        dampingFraction: 0.85
+                    )
+                ) {
+                    artworkDragOffset = 0
                 }
             }
+        }
     }
 
-    private func commitSwipe(to direction: SwipeDirection, pageWidth: CGFloat) {
+    private func commitSwipe(
+        to direction: SwipeDirection,
+        pageWidth: CGFloat
+    ) {
         isCommittingSwipe = true
-        let target: CGFloat = direction == .next ? -pageWidth : pageWidth
+
+        let target: CGFloat =
+            direction == .next
+                ? -pageWidth
+                : pageWidth
 
         withAnimation(.easeOut(duration: 0.2)) {
             artworkDragOffset = target
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.2
+        ) {
             var tx = Transaction()
             tx.disablesAnimations = true
+
             withTransaction(tx) {
                 artworkDragOffset = 0
                 swipeAxis = nil
             }
+
             switch direction {
             case .next:
                 np.playNext()
             case .previous:
                 np.playPrevious()
             }
+
             isCommittingSwipe = false
         }
     }
@@ -653,20 +934,31 @@ struct FullPlayerView: View {
                 guard !showQueue,
                       !showLyrics,
                       !isCommittingSwipe,
-                      swipeAxis != .horizontal else { return }
+                      swipeAxis != .horizontal else {
+                    return
+                }
 
                 let absDx = abs(value.translation.width)
                 let absDy = abs(value.translation.height)
-                if swipeAxis == nil && max(absDx, absDy) >= 12 {
-                    swipeAxis = absDx > absDy ? .horizontal : .vertical
+
+                if swipeAxis == nil &&
+                    max(absDx, absDy) >= 12 {
+                    swipeAxis = absDx > absDy
+                        ? .horizontal
+                        : .vertical
                 }
 
-                guard swipeAxis == .vertical, value.translation.height > 0 else { return }
+                guard swipeAxis == .vertical,
+                      value.translation.height > 0 else {
+                    return
+                }
+
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
                 defer {
                     collapseOffset = 0
+
                     if swipeAxis == .vertical {
                         swipeAxis = nil
                     }
@@ -675,7 +967,9 @@ struct FullPlayerView: View {
                 guard !showQueue,
                       !showLyrics,
                       !isCommittingSwipe,
-                      swipeAxis == .vertical else { return }
+                      swipeAxis == .vertical else {
+                    return
+                }
 
                 if value.translation.height > 140 {
                     onCollapse()
@@ -685,8 +979,16 @@ struct FullPlayerView: View {
 
     private func preloadLyrics() {
         guard let id = np.videoId else { return }
-        let upcoming = np.upcomingSongs(prefixLimit: 3).map(\.videoId)
-        Task { await LyricsService.shared.preload(videoId: id, upcoming: upcoming) }
+
+        let upcoming = np.upcomingSongs(prefixLimit: 3)
+            .map(\.videoId)
+
+        Task {
+            await LyricsService.shared.preload(
+                videoId: id,
+                upcoming: upcoming
+            )
+        }
     }
 
     private var titleAndActionsRow: some View {
@@ -709,20 +1011,32 @@ struct FullPlayerView: View {
             )
             .foregroundStyle(primaryForeground)
             .tint(primaryForeground)
-            .environment(\.colorScheme, activeColorScheme)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(
+                \.colorScheme,
+                activeColorScheme
+            )
+            .frame(
+                maxWidth: .infinity,
+                alignment: .leading
+            )
             .layoutPriority(1)
 
             PlayerLikeButton(
                 isYouTubeLiked: isYouTubeLiked,
                 isSpotifyLiked: isSpotifyLiked,
-                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                isSpotifyEnabled:
+                    likeStore.isSpotifyIntegrationEnabled,
                 activeColor: primaryForeground,
                 inactiveColor: primaryForeground,
                 fontSize: 26
             ) {
-                guard let song = np.currentSong else { return }
-                Task { await likeStore.toggle(song: song) }
+                guard let song = np.currentSong else {
+                    return
+                }
+
+                Task {
+                    await likeStore.toggle(song: song)
+                }
             }
             .frame(width: 48, height: 48)
         }
@@ -741,10 +1055,15 @@ struct FullPlayerView: View {
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.48), in: Circle())
+                        .background(
+                            .black.opacity(0.48),
+                            in: Circle()
+                        )
                         .contentShape(Circle())
                 }
-                .accessibilityLabel("Return to artwork player")
+                .accessibilityLabel(
+                    "Return to artwork player"
+                )
 
                 Spacer()
             }
@@ -769,7 +1088,11 @@ struct FullPlayerView: View {
                     }
                 },
                 pendingRoute: $pendingRoute,
-                progressSlider: { progressSlider(horizontalPadding: 32) },
+                progressSlider: {
+                    progressSlider(
+                        horizontalPadding: 32
+                    )
+                },
                 isVideoMode: true
             )
             .frame(maxHeight: .infinity)
@@ -779,16 +1102,28 @@ struct FullPlayerView: View {
     private var musicVideoStage: some View {
         ZStack {
             VideoPlayerView()
+
             if !np.isVideoReady {
                 artworkImage(currentTrackArtwork)
                     .transition(.opacity)
             }
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .aspectRatio(
+            16 / 9,
+            contentMode: .fit
+        )
+        .clipShape(
+            RoundedRectangle(
+                cornerRadius: 16,
+                style: .continuous
+            )
+        )
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        .animation(.easeOut(duration: 0.18), value: np.isVideoReady)
+        .animation(
+            .easeOut(duration: 0.18),
+            value: np.isVideoReady
+        )
     }
 
     private func artworkPager(
@@ -831,14 +1166,27 @@ struct FullPlayerView: View {
                 .offset(x: pageWidth)
             }
         }
-        .frame(width: pageWidth, height: slotHeight, alignment: .center)
+        .frame(
+            width: pageWidth,
+            height: slotHeight,
+            alignment: .center
+        )
         .offset(x: artworkDragOffset)
-        .frame(width: pageWidth, height: slotHeight, alignment: .center)
+        .frame(
+            width: pageWidth,
+            height: slotHeight,
+            alignment: .center
+        )
         .clipped()
         .contentShape(Rectangle())
-        .highPriorityGesture(artworkSwipeGesture(pageWidth: pageWidth))
+        .highPriorityGesture(
+            artworkSwipeGesture(
+                pageWidth: pageWidth
+            )
+        )
         .onTapGesture {
             guard np.hasVideo else { return }
+
             showQueue = true
             player.setVideoMode()
         }
@@ -852,41 +1200,69 @@ struct FullPlayerView: View {
         pageWidth: CGFloat,
         includesCanvas: Bool = false
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(
+            cornerRadius: 14,
+            style: .continuous
+        )
 
         return ZStack {
             artworkImage(image)
+
             if includesCanvas {
                 CanvasVideoView(
                     videoId: np.videoId,
                     title: np.title,
-                    artist: np.displayArtist.isEmpty ? np.artist : np.displayArtist,
-                    album: np.albumTitle.isEmpty ? nil : np.albumTitle,
+                    artist: np.displayArtist.isEmpty
+                        ? np.artist
+                        : np.displayArtist,
+                    album: np.albumTitle.isEmpty
+                        ? nil
+                        : np.albumTitle,
                     isPlaying: np.isPlaying,
                     enabled: settings.canvasEnabled,
-                    onDominantColorsChange: { canvasDominantColors = $0 }
+                    onDominantColorsChange: {
+                        canvasDominantColors = $0
+                    }
                 )
             }
         }
-        .frame(width: cardSide, height: cardSide)
+        .frame(
+            width: cardSide,
+            height: cardSide
+        )
         .clipShape(shape)
         .background {
             shape
-                .fill(Color.black.opacity(0.01))
+                .fill(
+                    Color.black.opacity(0.01)
+                )
                 .shadow(
-                    color: Color.black.opacity(activeColorScheme == .light ? 0.14 : 0.34),
+                    color: Color.black.opacity(
+                        activeColorScheme == .light
+                            ? 0.14
+                            : 0.34
+                    ),
                     radius: 24,
                     x: 0,
                     y: 12
                 )
         }
         .scaleEffect(np.isPlaying ? 1.0 : 0.78)
-        .animation(.easeInOut(duration: 0.14), value: np.isPlaying)
+        .animation(
+            .easeInOut(duration: 0.14),
+            value: np.isPlaying
+        )
         .padding(.horizontal, horizontalPadding)
-        .frame(width: pageWidth, height: slotHeight, alignment: .center)
+        .frame(
+            width: pageWidth,
+            height: slotHeight,
+            alignment: .center
+        )
     }
 
-    private func artworkImage(_ uiImage: UIImage?) -> some View {
+    private func artworkImage(
+        _ uiImage: UIImage?
+    ) -> some View {
         Group {
             if let uiImage {
                 Image(uiImage: uiImage)
@@ -898,18 +1274,28 @@ struct FullPlayerView: View {
                     .overlay {
                         Image(systemName: "music.note")
                             .font(.system(size: 56))
-                            .foregroundStyle(secondaryForeground)
+                            .foregroundStyle(
+                                secondaryForeground
+                            )
                     }
             }
         }
     }
 
-    private func progressSlider(horizontalPadding: CGFloat) -> some View {
+    private func progressSlider(
+        horizontalPadding: CGFloat
+    ) -> some View {
         VStack(spacing: 6) {
             ProgressBar(
                 progress: Binding(
-                    get: { isEditingSlider ? editingProgress : np.progress },
-                    set: { editingProgress = $0 }
+                    get: {
+                        isEditingSlider
+                            ? editingProgress
+                            : np.progress
+                    },
+                    set: {
+                        editingProgress = $0
+                    }
                 ),
                 accentColor: primaryForeground,
                 isPlaying: np.isPlaying,
@@ -917,24 +1303,34 @@ struct FullPlayerView: View {
                     if editing {
                         editingProgress = np.progress
                     } else {
-                        let target = TimeInterval(editingProgress) * np.duration
+                        let target =
+                            TimeInterval(editingProgress) *
+                            np.duration
                         player.seek(to: target)
                         np.currentTime = target
                         player.updateNowPlayingProgress()
                     }
+
                     isEditingSlider = editing
                 }
             )
             .foregroundStyle(primaryForeground)
             .tint(primaryForeground)
-            .environment(\.colorScheme, activeColorScheme)
+            .environment(
+                \.colorScheme,
+                activeColorScheme
+            )
 
             HStack(spacing: 8) {
-                Text(DurationFormat.playbackTime(isEditingSlider
-                    ? TimeInterval(editingProgress) * np.duration
-                    : np.currentTime))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(secondaryForeground)
+                Text(
+                    DurationFormat.playbackTime(
+                        isEditingSlider
+                            ? TimeInterval(editingProgress) * np.duration
+                            : np.currentTime
+                    )
+                )
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(secondaryForeground)
 
                 Spacer(minLength: 4)
 
@@ -947,9 +1343,13 @@ struct FullPlayerView: View {
 
                 Spacer(minLength: 4)
 
-                Text(DurationFormat.playbackTime(np.duration))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(secondaryForeground)
+                Text(
+                    DurationFormat.playbackTime(
+                        np.duration
+                    )
+                )
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(secondaryForeground)
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -970,8 +1370,18 @@ private extension Color {
         var bb: CGFloat = 0
         var ba: CGFloat = 0
 
-        guard top.getRed(&tr, green: &tg, blue: &tb, alpha: &ta),
-              bottom.getRed(&br, green: &bg, blue: &bb, alpha: &ba) else {
+        guard top.getRed(
+            &tr,
+            green: &tg,
+            blue: &tb,
+            alpha: &ta
+        ),
+              bottom.getRed(
+                  &br,
+                  green: &bg,
+                  blue: &bb,
+                  alpha: &ba
+              ) else {
             return base
         }
 
@@ -979,6 +1389,11 @@ private extension Color {
         let r = tr * alpha + br * (1 - alpha)
         let g = tg * alpha + bg * (1 - alpha)
         let b = tb * alpha + bb * (1 - alpha)
-        return Color(red: Double(r), green: Double(g), blue: Double(b))
+
+        return Color(
+            red: Double(r),
+            green: Double(g),
+            blue: Double(b)
+        )
     }
 }
