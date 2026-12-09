@@ -285,6 +285,54 @@ final class NowPlaying {
         playCurrentSong(logContext: "playPrevious")
     }
 
+    func dislikeAndSkip(song: SongItem) {
+        let targetId = song.videoId
+        lastManualSkipTime = Date()
+
+        Task {
+            await LikeStore.shared.dislike(song: song)
+        }
+
+        let isPlayingTarget = (videoId == targetId)
+        let matchIndex = queueSongs.firstIndex(where: { $0.videoId == targetId })
+
+        originalQueue?.removeAll { $0.videoId == targetId }
+
+        guard let removedIndex = matchIndex else {
+            if isPlayingTarget && hasNext {
+                queueIndex += 1
+                playCurrentSong(logContext: "dislikeAndSkip next")
+            }
+            return
+        }
+
+        queueSongs.remove(at: removedIndex)
+
+        if isPlayingTarget {
+            if queueSongs.isEmpty {
+                queueIndex = 0
+                videoId = nil
+                title = ""
+                artist = ""
+                artists = []
+                albumTitle = ""
+                currentTime = 0
+                duration = 0
+                isPlaying = false
+                stopTimer()
+                persistQueueState()
+                PlayerController.shared.setPaused(true)
+            } else {
+                let nextIdx = min(removedIndex, queueSongs.count - 1)
+                queueIndex = nextIdx
+                playCurrentSong(logContext: "dislikeAndSkip auto-advance")
+            }
+        } else {
+            repairQueueIndex()
+            persistQueueState()
+        }
+    }
+
     func playCurrentSong(
         logContext: String,
         manageResolvingFlag: Bool = true,
@@ -606,7 +654,7 @@ final class NowPlaying {
                 let radio = try await PersonalizationService.shared.fetchRadio(
                     videoId: videoId
                 )
-                let songs = radio.songs
+                let songs = LikeStore.shared.filterDisliked(radio.songs)
                 guard !songs.isEmpty else {
                     isPlaying = false
                     PlayerController.shared.endTransitionBackgroundTask()
