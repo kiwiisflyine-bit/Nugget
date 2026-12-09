@@ -218,16 +218,19 @@ enum SearchParser {
     }
 
     private static func extractSearchParams(from shelf: [String: Any]) -> String? {
-        if let bottomEndpoint = shelf["bottomEndpoint"] as? [String: Any],
-           let searchEndpoint = bottomEndpoint["searchEndpoint"] as? [String: Any],
-           let params = searchEndpoint["params"] as? String {
-            return params
-        }
+        let candidates: [[String: Any]?] = [
+            shelf["bottomEndpoint"] as? [String: Any],
+            (shelf["bottomText"] as? [String: Any])?["navigationEndpoint"] as? [String: Any],
+            ((shelf["bottomText"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["navigationEndpoint"] as? [String: Any],
+            ((shelf["title"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["navigationEndpoint"] as? [String: Any],
+            ((shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any])?["navigationEndpoint"] as? [String: Any],
+            ((shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any])?["command"] as? [String: Any]
+        ]
 
-        if let moreButton = (shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any] {
-            let nav = (moreButton["navigationEndpoint"] as? [String: Any]) ?? (moreButton["command"] as? [String: Any])
-            if let searchEndpoint = nav?["searchEndpoint"] as? [String: Any],
-               let params = searchEndpoint["params"] as? String {
+        for endpoint in candidates {
+            if let searchEndpoint = endpoint?["searchEndpoint"] as? [String: Any],
+               let params = searchEndpoint["params"] as? String,
+               !params.isEmpty {
                 return params
             }
         }
