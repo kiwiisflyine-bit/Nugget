@@ -406,10 +406,6 @@ struct FullPlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .ignoresSafeArea()
         .offset(y: collapseOffset)
-        .animation(
-            swipeAxis == .vertical ? nil : .easeInOut(duration: 0.24),
-            value: collapseOffset
-        )
         .animation(.easeInOut(duration: 0.24), value: queuePullOffset)
         .animation(.easeInOut(duration: 0.24), value: subviewDismissOffset)
         .animation(.easeInOut(duration: 0.24), value: showQueue)
@@ -1110,23 +1106,24 @@ struct FullPlayerView: View {
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
-                defer {
+                let isVerticalCollapse =
+                    !showQueue &&
+                    !showLyrics &&
+                    !isEditingSlider &&
+                    !isCommittingSwipe &&
+                    swipeAxis == .vertical
+
+                if isVerticalCollapse && value.translation.height > 140 {
                     collapseOffset = 0
+                    swipeAxis = nil
+                    onCollapse()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        collapseOffset = 0
+                    }
                     if swipeAxis == .vertical {
                         swipeAxis = nil
                     }
-                }
-
-                guard !showQueue,
-                      !showLyrics,
-                      !isEditingSlider,
-                      !isCommittingSwipe,
-                      swipeAxis == .vertical else {
-                    return
-                }
-
-                if value.translation.height > 140 {
-                    onCollapse()
                 }
             }
     }
