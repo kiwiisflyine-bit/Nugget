@@ -36,6 +36,11 @@ struct FullPlayerView: View {
         return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
 
+    private var isDisliked: Bool {
+        guard let song = np.currentSong else { return false }
+        return likeStore.isDisliked(videoId: song.videoId)
+    }
+
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var pendingRoute: DetailRoute?
@@ -477,6 +482,11 @@ struct FullPlayerView: View {
         )
     }
 
+    private func handleDislikeCurrentSong() {
+        guard let song = np.currentSong else { return }
+        np.dislikeAndSkip(song: song)
+    }
+
     private func canvasPlayerBackground(
         cardSide: CGFloat,
         horizontalPadding: CGFloat,
@@ -617,18 +627,29 @@ struct FullPlayerView: View {
                 VStack(alignment: .center, spacing: 12) {
                     verticalSecondaryActionsColumn
 
-                    PlayerLikeButton(
-                        isYouTubeLiked: isYouTubeLiked,
-                        isSpotifyLiked: isSpotifyLiked,
-                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                        activeColor: primaryForeground,
-                        inactiveColor: primaryForeground,
-                        fontSize: 32
-                    ) {
-                        guard let song = np.currentSong else { return }
-                        Task { await likeStore.toggle(song: song) }
+                    HStack(spacing: 4) {
+                        PlayerDislikeButton(
+                            isDisliked: isDisliked,
+                            activeColor: primaryForeground,
+                            inactiveColor: primaryForeground,
+                            fontSize: 32,
+                            onDislike: handleDislikeCurrentSong
+                        )
+                        .frame(width: 48, height: 52)
+
+                        PlayerLikeButton(
+                            isYouTubeLiked: isYouTubeLiked,
+                            isSpotifyLiked: isSpotifyLiked,
+                            isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                            activeColor: primaryForeground,
+                            inactiveColor: primaryForeground,
+                            fontSize: 32
+                        ) {
+                            guard let song = np.currentSong else { return }
+                            Task { await likeStore.toggle(song: song) }
+                        }
+                        .frame(width: 48, height: 52)
                     }
-                    .frame(width: 48, height: 52)
                 }
             }
             .padding(.horizontal, canvasEdgeInset)
@@ -1146,18 +1167,29 @@ struct FullPlayerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
-            PlayerLikeButton(
-                isYouTubeLiked: isYouTubeLiked,
-                isSpotifyLiked: isSpotifyLiked,
-                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                activeColor: primaryForeground,
-                inactiveColor: primaryForeground,
-                fontSize: 32
-            ) {
-                guard let song = np.currentSong else { return }
-                Task { await likeStore.toggle(song: song) }
+            HStack(spacing: 4) {
+                PlayerDislikeButton(
+                    isDisliked: isDisliked,
+                    activeColor: primaryForeground,
+                    inactiveColor: primaryForeground,
+                    fontSize: 32,
+                    onDislike: handleDislikeCurrentSong
+                )
+                .frame(width: 48, height: 48)
+
+                PlayerLikeButton(
+                    isYouTubeLiked: isYouTubeLiked,
+                    isSpotifyLiked: isSpotifyLiked,
+                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                    activeColor: primaryForeground,
+                    inactiveColor: primaryForeground,
+                    fontSize: 32
+                ) {
+                    guard let song = np.currentSong else { return }
+                    Task { await likeStore.toggle(song: song) }
+                }
+                .frame(width: 48, height: 48)
             }
-            .frame(width: 48, height: 48)
         }
     }
 
