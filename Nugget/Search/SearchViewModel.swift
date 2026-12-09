@@ -215,53 +215,40 @@ final class SearchViewModel {
         expandedContinuation = section.continuation
         isLoadingMoreSection = true
 
+        let query = submittedQuery
+        let categoryParams = section.categoryParams
+        let sectionTitle = section.title
+
         sectionTask = Task { [weak self] in
             guard let self else { return }
             defer { self.isLoadingMoreSection = false }
 
             do {
-                // Replace with your continuation / category-params method in SearchService
-                // once you inspect SearchService.swift.
-                let raw = try await SearchService.shared.search(query: self.submittedQuery)
+                let rawCategory = try await SearchService.shared.search(
+                    query: query,
+                    params: categoryParams
+                )
                 guard !Task.isCancelled else { return }
-                if section.continuation != nil {
-                    let parsed = SearchParser.parseContinuationItems(from: raw)
-                    self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: parsed.items)
-                    self.expandedContinuation = parsed.continuation
-                } else {
-                    let parsedSections = SearchParser.parseSearchResults(from: raw)
-                    if let matching = parsedSections.first(where: { $0.title == section.title }) {
-                        self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: matching.items)
-                        self.expandedContinuation = matching.continuation
-                    }
+                let parsedSections = SearchParser.parseSearchResults(from: rawCategory)
+                let matching = parsedSections.first { $0.title == sectionTitle }
+                    ?? parsedSections.first { $0.title == "Songs" && sectionTitle == "Songs" }
+                    ?? parsedSections.first
+
+                if let matching {
+                    self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: matching.items)
+                    self.expandedContinuation = matching.continuation
                 }
             } catch {
                 if !Self.isCancellation(error) {
-                    Log.search.error("Failed to expand section '\(section.title)': \(error)")
+                    Log.search.error("Failed to expand section '\(sectionTitle)': \(error)")
                 }
             }
         }
     }
 
     func loadMoreSectionResults() {
-        guard let token = expandedContinuation, !token.isEmpty, !isLoadingMoreSection else { return }
-        sectionTask?.cancel()
-        isLoadingMoreSection = true
-
-        sectionTask = Task { [weak self] in
-            guard let self else { return }
-            defer { self.isLoadingMoreSection = false }
-
-            do {
-                // Wire your continuation fetch method here using `token`.
-                _ = token
-                self.expandedContinuation = nil
-            } catch {
-                if !Self.isCancellation(error) {
-                    Log.search.error("Failed to load more section items: \(error)")
-                }
-            }
-        }
+        // InnerTubeClient continuation support can be added here when needed.
+        expandedContinuation = nil
     }
 
     func closeExpandedSection() {
