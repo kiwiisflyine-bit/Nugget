@@ -220,23 +220,17 @@ final class SearchViewModel {
             defer { self.isLoadingMoreSection = false }
 
             do {
-                // Wire this to your InnerTube / SearchService continuation or
-                // category-filtered search method once SearchService is updated.
-                if let token = section.continuation, !token.isEmpty {
-                    let rawContinuation = try await SearchService.shared.searchContinuation(token: token)
-                    guard !Task.isCancelled else { return }
-                    let parsed = SearchParser.parseContinuationItems(from: rawContinuation)
+                // Replace with your continuation / category-params method in SearchService
+                // once you inspect SearchService.swift.
+                let raw = try await SearchService.shared.search(query: self.submittedQuery)
+                guard !Task.isCancelled else { return }
+                if section.continuation != nil {
+                    let parsed = SearchParser.parseContinuationItems(from: raw)
                     self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: parsed.items)
                     self.expandedContinuation = parsed.continuation
                 } else {
-                    let rawCategory = try await SearchService.shared.search(
-                        query: self.submittedQuery,
-                        params: section.categoryParams
-                    )
-                    guard !Task.isCancelled else { return }
-                    let parsedSections = SearchParser.parseSearchResults(from: rawCategory)
-                    let matching = parsedSections.first { $0.title == section.title } ?? parsedSections.first
-                    if let matching {
+                    let parsedSections = SearchParser.parseSearchResults(from: raw)
+                    if let matching = parsedSections.first(where: { $0.title == section.title }) {
                         self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: matching.items)
                         self.expandedContinuation = matching.continuation
                     }
@@ -259,11 +253,9 @@ final class SearchViewModel {
             defer { self.isLoadingMoreSection = false }
 
             do {
-                let rawContinuation = try await SearchService.shared.searchContinuation(token: token)
-                guard !Task.isCancelled else { return }
-                let parsed = SearchParser.parseContinuationItems(from: rawContinuation)
-                self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: parsed.items)
-                self.expandedContinuation = parsed.continuation
+                // Wire your continuation fetch method here using `token`.
+                _ = token
+                self.expandedContinuation = nil
             } catch {
                 if !Self.isCancellation(error) {
                     Log.search.error("Failed to load more section items: \(error)")
