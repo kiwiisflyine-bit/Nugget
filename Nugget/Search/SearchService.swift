@@ -37,11 +37,9 @@ actor SearchService {
 
         searchTask = task
         let result = try await task.value
-
         guard generation == searchGeneration else {
             throw CancellationError()
         }
-
         return result
     }
 
@@ -58,11 +56,11 @@ actor SearchService {
         async let songs = db.fetchAll(
             SongEntity.self,
             sql: """
-                SELECT * FROM song
-                WHERE title LIKE ? OR artist_name LIKE ?
-                ORDER BY total_play_time DESC
-                LIMIT 50
-                """,
+            SELECT * FROM song
+            WHERE title LIKE ? OR artist_name LIKE ?
+            ORDER BY total_play_time DESC
+            LIMIT 50
+            """,
             arguments: [pattern, pattern]
         )
 
