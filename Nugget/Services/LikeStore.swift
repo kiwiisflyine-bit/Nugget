@@ -13,9 +13,12 @@ import GRDB
 class LikeStore: ObservableObject {
     static let shared = LikeStore()
 
+    private static let dislikedIdsKey = "likeStore.dislikedVideoIds"
+
     @Published private(set) var liked: [String: Bool] = [:]
     @Published private(set) var youtubeLiked: [String: Bool] = [:]
     @Published private(set) var spotifyLiked: [String: Bool] = [:]
+    @Published private(set) var youtubeDisliked: [String: Bool] = [:]
 
     /// Maps a YouTube `videoId` -> Spotify track ID, and Spotify synthetic `videoId` -> Spotify track ID.
     private var videoIdToSpotifyId: [String: String] = [:]
@@ -26,6 +29,7 @@ class LikeStore: ObservableObject {
     private var spotifyMatchObserver: NSObjectProtocol?
 
     private init() {
+        loadPersistedDislikes()
         spotifyObserver = NotificationCenter.default.addObserver(
             forName: .spotifyLibraryUpdated,
             object: nil,
@@ -45,6 +49,22 @@ class LikeStore: ObservableObject {
 
     var isSpotifyIntegrationEnabled: Bool {
         SpotifyAccountStore.shared.isLoggedIn
+    }
+
+    func isDisliked(videoId: String) -> Bool {
+        if youtubeDisliked[videoId] == true {
+            return true
+        }
+        if let spId = videoIdToSpotifyId[videoId],
+           let mappedYtId = spotifyIdToYouTubeId[spId],
+           youtubeDisliked[mappedYtId] == true {
+            return true
+        }
+        return false
+    }
+
+    func filterDisliked(_ songs: [SongItem]) -> [SongItem] {
+        songs.filter { !isDisliked(videoId: $0.videoId) }
     }
 
     func isLiked(videoId: String) -> Bool {
@@ -124,6 +144,31 @@ class LikeStore: ObservableObject {
         liked = combined
     }
 
+    func dislike(song: SongItem) async {
+        let videoId = song.videoId
+        let previousYT = isYouTubeLiked(videoId: videoId)
+        let sp = isSpotifyLiked(videoId: videoId)
+
+        var nextDisliked = youtubeDisliked
+        nextDisliked[videoId] = true
+        if let spId = videoIdToSpotifyId[videoId], let mappedYt = spotifyIdToYouTubeId[spId] {
+            nextDisliked[mappedYt] = true
+        }
+        youtubeDisliked = nextDisliked
+        persistDislikes()
+
+        applyOptimisticState(videoId: videoId, yt: false, sp: sp)
+
+        do {
+            try await SyncBridge.mutations.dislikeSong(videoId: videoId)
+            await refresh()
+        } catch {
+            applyOptimisticState(videoId: videoId, yt: previousYT, sp: sp)
+            await refresh()
+            Log.sync.error("dislikeSong failed for videoId=\(videoId): \(error)")
+        }
+    }
+
     func toggle(song: SongItem) async {
         let videoId = song.videoId
         let spotifyConnected = SpotifyAccountStore.shared.isLoggedIn
@@ -132,6 +177,9 @@ class LikeStore: ObservableObject {
         guard spotifyConnected else {
             let previousState = isYouTubeLiked(videoId: videoId)
             let target = !previousState
+            if target {
+                clearDislike(videoId: videoId)
+            }
             applyOptimisticState(videoId: videoId, yt: target, sp: false)
 
             do {
@@ -172,6 +220,9 @@ class LikeStore: ObservableObject {
             wantSpotifyLiked = false
         }
 
+        if wantYouTubeLiked {
+            clearDislike(videoId: videoId)
+        }
         applyOptimisticState(videoId: videoId, yt: wantYouTubeLiked, sp: wantSpotifyLiked)
 
         let ytChanged = (wantYouTubeLiked != yt)
@@ -204,6 +255,35 @@ class LikeStore: ObservableObject {
             await refresh()
             Log.sync.error("toggleLike failed for videoId=\(videoId) yt=\(wantYouTubeLiked) sp=\(wantSpotifyLiked) error: \(error)")
         }
+    }
+
+    private func clearDislike(videoId: String) {
+        var changed = false
+        if youtubeDisliked.removeValue(forKey: videoId) != nil {
+            changed = true
+        }
+        if let spId = videoIdToSpotifyId[videoId],
+           let mappedYt = spotifyIdToYouTubeId[spId],
+           youtubeDisliked.removeValue(forKey: mappedYt) != nil {
+            changed = true
+        }
+        if changed {
+            persistDislikes()
+        }
+    }
+
+    private func loadPersistedDislikes() {
+        let ids = UserDefaults.standard.stringArray(forKey: Self.dislikedIdsKey) ?? []
+        var map: [String: Bool] = [:]
+        for id in ids {
+            map[id] = true
+        }
+        youtubeDisliked = map
+    }
+
+    private func persistDislikes() {
+        let ids = youtubeDisliked.compactMap { $0.value ? $0.key : nil }
+        UserDefaults.standard.set(ids, forKey: Self.dislikedIdsKey)
     }
 
     private func applyOptimisticState(videoId: String, yt: Bool, sp: Bool) {
