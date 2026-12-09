@@ -11,6 +11,8 @@ struct SearchSection: Identifiable {
     let id = UUID()
     var title: String
     var items: [YTItem]
+    var continuation: String? = nil
+    var categoryParams: String? = nil
 }
 
 enum SearchParser {
@@ -80,8 +82,18 @@ enum SearchParser {
 
                 guard !items.isEmpty else { continue }
 
+                let continuation = extractContinuationToken(from: shelf)
+                let categoryParams = extractSearchParams(from: shelf)
+
                 if let title = runsText(shelf["title"]) {
-                    allSections.append(SearchSection(title: title, items: items))
+                    allSections.append(
+                        SearchSection(
+                            title: title,
+                            items: items,
+                            continuation: continuation,
+                            categoryParams: categoryParams
+                        )
+                    )
                 } else {
                     allSections.append(contentsOf: groupItemsByType(items))
                 }
@@ -115,19 +127,113 @@ enum SearchParser {
             "Profiles"
         ]
 
-        let grouped = Dictionary(grouping: allSections, by: { $0.title })
+        let grouped = Dictionary(grouping: allSections, by: { (sec: SearchSection) -> String in
+            sec.title
+        })
 
-        let merged = grouped.map { key, value in
-            SearchSection(title: key, items: value.flatMap { $0.items })
+        let merged: [SearchSection] = grouped.map { key, value in
+            let mergedItems: [YTItem] = value.flatMap { (sec: SearchSection) -> [YTItem] in
+                sec.items
+            }
+            let mergedContinuation: String? = value.compactMap { (sec: SearchSection) -> String? in
+                sec.continuation
+            }.first
+            let mergedParams: String? = value.compactMap { (sec: SearchSection) -> String? in
+                sec.categoryParams
+            }.first
+
+            return SearchSection(
+                title: key,
+                items: mergedItems,
+                continuation: mergedContinuation,
+                categoryParams: mergedParams
+            )
         }
-        .sorted {
-            (sectionOrder.firstIndex(of: $0.title) ?? 999) <
-            (sectionOrder.firstIndex(of: $1.title) ?? 999)
+
+        return merged.sorted { lhs, rhs in
+            let lhsRank = sectionOrder.firstIndex(of: lhs.title) ?? 999
+            let rhsRank = sectionOrder.firstIndex(of: rhs.title) ?? 999
+            return lhsRank < rhsRank
         }
-        return merged
+    }
+
+    static func parseContinuationItems(from json: [String: Any]) -> (items: [YTItem], continuation: String?) {
+        var rawItems: [[String: Any]] = []
+        var nextContinuation: String?
+
+        if let continuationContents = json["continuationContents"] as? [String: Any] {
+            if let shelf = continuationContents["musicShelfContinuation"] as? [String: Any] {
+                rawItems = shelf["contents"] as? [[String: Any]] ?? []
+                nextContinuation = extractContinuationToken(from: shelf)
+            } else if let sectionList = continuationContents["sectionListContinuation"] as? [String: Any],
+                      let contents = sectionList["contents"] as? [[String: Any]] {
+                for entry in contents {
+                    if let shelf = entry["musicShelfRenderer"] as? [String: Any] {
+                        rawItems.append(contentsOf: shelf["contents"] as? [[String: Any]] ?? [])
+                        nextContinuation = nextContinuation ?? extractContinuationToken(from: shelf)
+                    }
+                }
+            }
+        } else if let onResponseReceived = json["onResponseReceivedActions"] as? [[String: Any]] {
+            for action in onResponseReceived {
+                if let appendAction = action["appendContinuationItemsAction"] as? [String: Any],
+                   let items = appendAction["continuationItems"] as? [[String: Any]] {
+                    rawItems.append(contentsOf: items)
+                }
+            }
+        }
+
+        let parsed: [YTItem] = rawItems.compactMap { dict in
+            guard let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any] else {
+                return nil
+            }
+            return YTItem.fromResponsiveListItem(renderer)
+        }
+
+        return (parsed, nextContinuation)
     }
 
     // MARK: - Private
+
+    private static func extractContinuationToken(from shelf: [String: Any]) -> String? {
+        if let continuations = shelf["continuations"] as? [[String: Any]],
+           let first = continuations.first {
+            if let next = first["nextContinuationData"] as? [String: Any],
+               let token = next["continuation"] as? String {
+                return token
+            }
+            if let reload = first["reloadContinuationData"] as? [String: Any],
+               let token = reload["continuation"] as? String {
+                return token
+            }
+        }
+
+        if let bottomEndpoint = shelf["bottomEndpoint"] as? [String: Any],
+           let continuationEndpoint = bottomEndpoint["continuationEndpoint"] as? [String: Any],
+           let token = continuationEndpoint["continuation"] as? String {
+            return token
+        }
+
+        return nil
+    }
+
+    private static func extractSearchParams(from shelf: [String: Any]) -> String? {
+        if let bottomEndpoint = shelf["bottomEndpoint"] as? [String: Any],
+           let searchEndpoint = bottomEndpoint["searchEndpoint"] as? [String: Any],
+           let params = searchEndpoint["params"] as? String {
+            return params
+        }
+
+        if let moreButton = (shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any] {
+            let nav = (moreButton["navigationEndpoint"] as? [String: Any]) ?? (moreButton["command"] as? [String: Any])
+            if let searchEndpoint = nav?["searchEndpoint"] as? [String: Any],
+               let params = searchEndpoint["params"] as? String {
+                return params
+            }
+        }
+
+        return nil
+    }
 
     private static func groupItemsByType(_ items: [YTItem]) -> [SearchSection] {
         var groups: [String: [YTItem]] = [:]
