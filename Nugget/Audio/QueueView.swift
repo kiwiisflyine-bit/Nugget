@@ -237,17 +237,29 @@ struct QueueView<ProgressSlider: View>: View {
             Spacer()
 
             if let song = np.queueSongs.indices.contains(np.queueIndex) ? np.queueSongs[np.queueIndex] : nil {
-                PlayerLikeButton(
-                    isYouTubeLiked: likeStore.isYouTubeLiked(videoId: song.videoId),
-                    isSpotifyLiked: likeStore.isSpotifyLiked(videoId: song.videoId),
-                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                    activeColor: primaryForeground,
-                    inactiveColor: primaryForeground,
-                    fontSize: 32
-                ) {
-                    Task { await likeStore.toggle(song: song) }
+                HStack(spacing: 4) {
+                    PlayerDislikeButton(
+                        isDisliked: likeStore.isDisliked(videoId: song.videoId),
+                        activeColor: primaryForeground,
+                        inactiveColor: primaryForeground,
+                        fontSize: 32
+                    ) {
+                        np.dislikeAndSkip(song: song)
+                    }
+                    .frame(width: 48, height: 48)
+
+                    PlayerLikeButton(
+                        isYouTubeLiked: likeStore.isYouTubeLiked(videoId: song.videoId),
+                        isSpotifyLiked: likeStore.isSpotifyLiked(videoId: song.videoId),
+                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                        activeColor: primaryForeground,
+                        inactiveColor: primaryForeground,
+                        fontSize: 32
+                    ) {
+                        Task { await likeStore.toggle(song: song) }
+                    }
+                    .frame(width: 48, height: 48)
                 }
-                .frame(width: 48, height: 48)
             }
         }
         .padding(.top, 12)
