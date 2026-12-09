@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import QuartzCore
 
 struct MarqueeText: View {
     // MARK: - Public properties
@@ -75,6 +76,8 @@ struct MarqueeText: View {
                 measuredWidth = newWidth
                 if wasScrolling != shouldScroll {
                     restart()
+                } else if shouldScroll && animationTask == nil {
+                    ensureTask()
                 }
             }
         }
@@ -170,11 +173,14 @@ struct MarqueeText: View {
     // MARK: - Reset position
     private func resetOffset() {
         isAnimating = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             offset = 0
         }
+        CATransaction.commit()
     }
 
     private func animationCurve(duration: Double) -> Animation {
