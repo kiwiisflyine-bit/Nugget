@@ -1,39 +1,30 @@
 //
-// SearchView.swift
-// Nugget
+//  SearchView.swift
+//  Nugget
 //
-// Created on 03/07/2026.
+//  Created on 03/07/2026.
 //
 
 import SwiftUI
 
 struct SearchView: View {
-    @Environment(SettingsStore.self)
-    private var settings
-
+    @Environment(SettingsStore.self) private var settings
     @State private var viewModel = SearchViewModel()
     @ObservedObject private var router = AppRouter.shared
     @FocusState private var fieldFocused: Bool
+
     @State private var pendingRoute: DetailRoute?
 
     var body: some View {
         NavigationStack(path: $router.searchPath) {
             VStack(spacing: 0) {
                 searchTopBar
+
                 content
             }
-            .frame(
-                maxHeight: .infinity,
-                alignment: .top
-            )
-            .toolbar(
-                .hidden,
-                for: .navigationBar
-            )
+            .frame(maxHeight: .infinity, alignment: .top)
+            .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
-            .sheet(item: $viewModel.expandedSection) { section in
-                expandedSectionSheet(section)
-            }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
                     router.searchPath.append(route)
@@ -52,26 +43,24 @@ struct SearchView: View {
                     .flatMap(\.items)
                     .compactMap(\.thumbnailUrl)
                     .compactMap(URL.init)
-
                 await ImagePreloader.shared.preload(urls)
             }
         }
     }
 
+    // MARK: - Top bar
+
+    /// Search field + sort menu pinned above the filter chips.
     private var searchTopBar: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-
                 TextField("Search", text: $viewModel.fieldText)
                     .focused($fieldFocused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
-                    .onSubmit {
-                        submit(nil)
-                    }
-
+                    .onSubmit { submit(nil) }
                 if !viewModel.fieldText.isEmpty {
                     Button {
                         viewModel.fieldText = ""
@@ -87,9 +76,7 @@ struct SearchView: View {
             .padding(.vertical, 10)
             .background(
                 Capsule()
-                    .fill(
-                        Color(.systemGray5).opacity(0.6)
-                    )
+                    .fill(Color(.systemGray5).opacity(0.6))
             )
 
             sortMenu
@@ -105,14 +92,9 @@ struct SearchView: View {
                     viewModel.sort = option
                 } label: {
                     if viewModel.sort == option {
-                        Label(
-                            LocalizedStringKey(option.title),
-                            systemImage: "checkmark"
-                        )
+                        Label(LocalizedStringKey(option.title), systemImage: "checkmark")
                     } else {
-                        Text(
-                            LocalizedStringKey(option.title)
-                        )
+                        Text(LocalizedStringKey(option.title))
                     }
                 }
             }
@@ -121,21 +103,20 @@ struct SearchView: View {
                 .font(.body)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(
-                    Circle()
-                        .fill(
-                            Color(.systemGray5).opacity(0.6)
-                        )
-                )
+                .background(Circle().fill(Color(.systemGray5).opacity(0.6)))
         }
         .accessibilityLabel("Sort results")
     }
 
+    /// Focuses the field (raising the keyboard) whenever the Search tab
+    /// becomes active.
     private func focusIfSearchTab() {
         if AppRouter.shared.selectedTabIndex == 3 {
             fieldFocused = true
         }
     }
+
+    // MARK: - Content
 
     @ViewBuilder
     private var content: some View {
@@ -146,16 +127,12 @@ struct SearchView: View {
             } else {
                 searchHistoryView
             }
-
         case .loading:
             loadingView
-
         case .results:
             searchResultsList
-
         case .noResults:
             noResultsView
-
         case .failed:
             errorView(viewModel.error)
         }
@@ -169,58 +146,42 @@ struct SearchView: View {
         }
     }
 
+    // MARK: - Submission
+
     private func submit(_ text: String? = nil) {
         if let text {
             viewModel.fieldText = text
         }
-
         fieldFocused = false
         viewModel.submit()
     }
 
     private var searchHistoryView: some View {
         ScrollView {
-            LazyVStack(
-                alignment: .leading,
-                spacing: 0
-            ) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Recently searched")
                         .font(.headline)
                         .foregroundColor(.primary)
-
                     Spacer()
-
                     Button("Clear") {
                         viewModel.clearSearchHistory()
                     }
                     .font(.subheadline)
-                    .foregroundColor(
-                        settings.accentColor
-                    )
+                    .foregroundColor(settings.accentColor)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-                ForEach(
-                    viewModel.searchHistory,
-                    id: \.query
-                ) { entry in
+                ForEach(viewModel.searchHistory, id: \.query) { entry in
                     Button {
                         submit(entry.query)
                     } label: {
                         HStack {
-                            Image(
-                                systemName:
-                                "clock.arrow.trianglehead.counterclockwise.rotate.90"
-                            )
-                            .foregroundColor(
-                                settings.accentColor
-                            )
-
+                            Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                                .foregroundColor(settings.accentColor)
                             Text(entry.query)
                                 .foregroundColor(.primary)
-
                             Spacer()
                         }
                         .padding(.horizontal, 16)
@@ -232,10 +193,7 @@ struct SearchView: View {
                         Button(role: .destructive) {
                             viewModel.deleteSearchHistoryEntry(entry)
                         } label: {
-                            Label(
-                                "Delete",
-                                systemImage: "trash"
-                            )
+                            Label("Delete", systemImage: "trash")
                         }
                     }
 
@@ -250,51 +208,30 @@ struct SearchView: View {
 
     private var searchResultsList: some View {
         ScrollView {
-            LazyVStack(
-                alignment: .leading,
-                spacing: 0
-            ) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if !viewModel.availableFilters.isEmpty {
                     filterChips
                 }
 
                 if let hero = viewModel.heroArtist {
-                    artistHeroCard(
-                        hero,
-                        songs: viewModel.heroSongs
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    artistHeroCard(hero, songs: viewModel.heroSongs)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
                 }
 
                 ForEach(viewModel.filteredResults) { section in
-                    sectionHeader(section)
+                    sectionHeader(section.title)
 
                     switch section.title {
                     case "Artists":
-                        artistCarousel(
-                            items: section.items
-                        )
-
+                        artistCarousel(items: section.items)
                     case "Albums":
-                        albumCarousel(
-                            items: section.items
-                        )
-
+                        albumCarousel(items: section.items)
                     default:
-                        ForEach(
-                            section.items,
-                            id: \.id
-                        ) { item in
-                            YouTubeListItemView(
-                                item: item,
-                                onTap: {
-                                    handleItemTap(item)
-                                },
-                                onNavigate: {
-                                    pendingRoute = $0
-                                }
-                            )
+                        ForEach(section.items, id: \.id) { item in
+                            YouTubeListItemView(item: item, onTap: {
+                                handleItemTap(item)
+                            }, onNavigate: { pendingRoute = $0 })
                         }
                     }
                 }
@@ -305,104 +242,25 @@ struct SearchView: View {
         .miniPlayerTracksScroll()
     }
 
-    private func expandedSectionSheet(
-        _ section: SearchSection
-    ) -> some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(
-                    alignment: .leading,
-                    spacing: 0
-                ) {
-                    ForEach(
-                        viewModel.expandedItems,
-                        id: \.id
-                    ) { item in
-                        YouTubeListItemView(
-                            item: item,
-                            onTap: {
-                                viewModel.closeExpandedSection()
-                                handleItemTap(item)
-                            },
-                            onNavigate: { route in
-                                viewModel.closeExpandedSection()
-                                pendingRoute = route
-                            }
-                        )
-                    }
-
-                    if viewModel.isLoadingMoreSection
-                        && viewModel.expandedItems.isEmpty
-                    {
-                        HStack {
-                            Spacer()
-                            ProgressView()
-                                .padding(.vertical, 16)
-                            Spacer()
-                        }
-                    } else if
-                        viewModel.expandedContinuation != nil
-                    {
-                        Button {
-                            viewModel.loadMoreSectionResults()
-                        } label: {
-                            HStack {
-                                Spacer()
-
-                                if viewModel.isLoadingMoreSection {
-                                    ProgressView()
-                                } else {
-                                    Text("Load more \(section.title)")
-                                        .fontWeight(.semibold)
-                                        .foregroundStyle(
-                                            settings.accentColor
-                                        )
-                                }
-
-                                Spacer()
-                            }
-                            .padding(.vertical, 16)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(
-                            viewModel.isLoadingMoreSection
-                        )
-                    }
-                }
-            }
-            .navigationTitle(section.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(
-                    placement: .cancellationAction
-                ) {
-                    Button("Done") {
-                        viewModel.closeExpandedSection()
-                    }
-                }
-            }
-        }
-    }
-
-    private func sectionHeader(
-        _ section: SearchSection
-    ) -> some View {
+    /// Section title with chevron — taps drill into (or clear) the filter.
+    private func sectionHeader(_ title: String) -> some View {
         Button {
-            viewModel.openSection(section)
+            if viewModel.selectedSectionFilter == title {
+                viewModel.selectedSectionFilter = nil
+            } else {
+                viewModel.selectedSectionFilter = title
+                viewModel.isShowingLibrary = false
+            }
         } label: {
             HStack(spacing: 4) {
-                Text(
-                    LocalizedStringKey(section.title)
-                )
-                .font(.headline)
-                .fontWeight(.bold)
-                .foregroundStyle(.primary)
-
+                Text(LocalizedStringKey(title))
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundStyle(.primary)
                 Image(systemName: "chevron.right")
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
-
                 Spacer()
             }
             .contentShape(Rectangle())
@@ -413,38 +271,25 @@ struct SearchView: View {
         .padding(.bottom, 4)
     }
 
-    private func artistHeroCard(
-        _ artist: ArtistItem,
-        songs: [SongItem]
-    ) -> some View {
+    /// Artist-first hero: big circular artwork + name, then top songs.
+    private func artistHeroCard(_ artist: ArtistItem, songs: [SongItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                router.searchPath.append(
-                    DetailRoute.artist(
-                        browseId: artist.browseId
-                    )
-                )
+                router.searchPath.append(DetailRoute.artist(browseId: artist.browseId))
             } label: {
                 HStack(spacing: 12) {
-                    AsyncImageView(
-                        url: artist.thumbnailUrl
-                    )
-                    .frame(width: 56, height: 56)
-                    .clipShape(Circle())
-
+                    AsyncImageView(url: artist.thumbnailUrl)
+                        .frame(width: 56, height: 56)
+                        .clipShape(Circle())
                     Text(artist.name)
                         .font(.title3)
                         .fontWeight(.bold)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-
                     Spacer()
-
                     Text("•••")
                         .font(.body.weight(.black))
-                        .foregroundStyle(
-                            settings.accentColor
-                        )
+                        .foregroundStyle(settings.accentColor)
                 }
                 .contentShape(Rectangle())
             }
@@ -454,16 +299,9 @@ struct SearchView: View {
 
             ForEach(songs, id: \.videoId) { song in
                 let item = YTItem.song(song)
-
-                YouTubeListItemView(
-                    item: item,
-                    onTap: {
-                        handleItemTap(item)
-                    },
-                    onNavigate: {
-                        pendingRoute = $0
-                    }
-                )
+                YouTubeListItemView(item: item, onTap: {
+                    handleItemTap(item)
+                }, onNavigate: { pendingRoute = $0 })
             }
         }
         .background(
@@ -472,36 +310,18 @@ struct SearchView: View {
         )
     }
 
-    private func artistCarousel(
-        items: [YTItem]
-    ) -> some View {
-        ScrollView(
-            .horizontal,
-            showsIndicators: false
-        ) {
-            HStack(
-                alignment: .top,
-                spacing: 16
-            ) {
+    private func artistCarousel(items: [YTItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 16) {
                 ForEach(items, id: \.id) { item in
                     if case .artist(let artist) = item {
                         Button {
-                            router.searchPath.append(
-                                DetailRoute.artist(
-                                    browseId: artist.browseId
-                                )
-                            )
+                            router.searchPath.append(DetailRoute.artist(browseId: artist.browseId))
                         } label: {
                             VStack(spacing: 8) {
-                                AsyncImageView(
-                                    url: artist.thumbnailUrl
-                                )
-                                .frame(
-                                    width: 110,
-                                    height: 110
-                                )
-                                .clipShape(Circle())
-
+                                AsyncImageView(url: artist.thumbnailUrl)
+                                    .frame(width: 110, height: 110)
+                                    .clipShape(Circle())
                                 Text(artist.name)
                                     .font(.subheadline)
                                     .foregroundStyle(.primary)
@@ -518,32 +338,18 @@ struct SearchView: View {
         }
     }
 
-    private func albumCarousel(
-        items: [YTItem]
-    ) -> some View {
-        ScrollView(
-            .horizontal,
-            showsIndicators: false
-        ) {
-            HStack(
-                alignment: .top,
-                spacing: 12
-            ) {
+    private func albumCarousel(items: [YTItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(items, id: \.id) { item in
                     if case .album(let album) = item {
                         Button {
-                            router.searchPath.append(
-                                DetailRoute.album(
-                                    browseId: album.browseId
-                                )
-                            )
+                            router.searchPath.append(DetailRoute.album(browseId: album.browseId))
                         } label: {
                             MediaGridCell(
                                 thumbnailUrl: album.thumbnailUrl,
                                 title: album.title,
-                                subtitle: album.artists
-                                    .map(\.name)
-                                    .joined(separator: ", "),
+                                subtitle: album.artists.map(\.name).joined(separator: ", "),
                                 size: 140
                             )
                         }
@@ -563,10 +369,8 @@ struct SearchView: View {
             title: { $0 },
             isSelected: { filter in
                 if filter == "All Results" {
-                    return viewModel.selectedSectionFilter == nil
-                        && !viewModel.isShowingLibrary
+                    return viewModel.selectedSectionFilter == nil && !viewModel.isShowingLibrary
                 }
-
                 return filter == "Library"
                     ? viewModel.isShowingLibrary
                     : viewModel.selectedSectionFilter == filter
@@ -576,9 +380,8 @@ struct SearchView: View {
                     viewModel.selectedSectionFilter = nil
                     viewModel.isShowingLibrary = false
                 } else if filter == "Library" {
-                    viewModel.isShowingLibrary =
-                        !viewModel.isShowingLibrary
-
+                    let willShow = !viewModel.isShowingLibrary
+                    viewModel.isShowingLibrary = willShow
                     viewModel.selectedSectionFilter = nil
                 } else {
                     viewModel.selectedSectionFilter = filter
@@ -592,10 +395,7 @@ struct SearchView: View {
         ContentUnavailableView(
             "No Results",
             systemImage: "magnifyingglass",
-            description: Text(
-                "No results found for "
-                + "\"\(viewModel.submittedQuery)\""
-            )
+            description: Text("No results found for \"\(viewModel.submittedQuery)\"")
         )
     }
 
@@ -603,36 +403,23 @@ struct SearchView: View {
         ContentUnavailableView(
             "No Recent Searches",
             systemImage: "magnifyingglass",
-            description: Text(
-                "Your recent searches will appear here."
-            )
+            description: Text("Your recent searches will appear here.")
         )
     }
 
     private func errorView(_ error: Error?) -> some View {
         ContentUnavailableView(
             "Search failed",
-            systemImage:
-                "exclamationmark.triangle",
-            description: Text(
-                error?.localizedDescription
-                ?? "Something went wrong."
-            )
+            systemImage: "exclamationmark.triangle",
+            description: Text(error?.localizedDescription ?? "Something went wrong.")
         )
     }
 
     private func handleItemTap(_ item: YTItem) {
         YTItemRouter.route(
             item,
-            playSong: {
-                PlaybackQueue.playSingleWithRadio(
-                    $0,
-                    log: Log.searchView
-                )
-            },
-            appendRoute: {
-                router.searchPath.append($0)
-            }
+            playSong: { PlaybackQueue.playSingleWithRadio($0, log: Log.searchView) },
+            appendRoute: { router.searchPath.append($0) }
         )
     }
 }
