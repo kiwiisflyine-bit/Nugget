@@ -94,6 +94,35 @@ struct PlayerTitleBlock: View {
     }
 }
 
+/// Dislike action button for player surfaces using a cross (`xmark`) icon
+/// sized to match `PlayerLikeButton`.
+struct PlayerDislikeButton: View {
+    var isDisliked: Bool = false
+    var activeColor: Color = .white
+    var inactiveColor: Color = .white
+    var fontSize: CGFloat = 24
+    let onDislike: () -> Void
+
+    private var iconScale: CGFloat {
+        fontSize / 24.0
+    }
+
+    var body: some View {
+        Button(action: onDislike) {
+            Image(systemName: "xmark")
+                .font(.system(
+                    size: max(14, fontSize * 0.62),
+                    weight: isDisliked ? .heavy : .semibold
+                ))
+                .foregroundStyle(isDisliked ? activeColor : inactiveColor.opacity(0.85))
+                .frame(width: 36 * iconScale, height: 36 * iconScale)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dislike song")
+    }
+}
+
 /// Shared heart icon with cutout "Y" (YouTube) or "S" (Spotify) when liked
 /// on a single platform, and a solid heart when liked on both or when
 /// Spotify integration is off.
