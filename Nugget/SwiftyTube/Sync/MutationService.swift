@@ -52,14 +52,14 @@ public actor MutationService {
         let secondary = results["secondaryInfoRenderer"] as? [String: Any]
         let byline = secondary?["videoOwnerRenderer"] as? [String: Any]
         let bylineRuns = InnerTubeJSON.rawRuns(byline?["title"] as? [String: Any])
-        let artistName = bylineRuns.first.map { \$0["text"] as? String } ?? nil
+        let artistName = bylineRuns.first.map { $0["text"] as? String } ?? nil
 
         let thumbnailDict = primary["thumbnail"] as? [String: Any]
         let thumbnails = thumbnailDict?["thumbnails"] as? [[String: Any]]
         let thumbnailUrl = thumbnails?.last?["url"] as? String
 
         let lengthSeconds = primary["lengthSeconds"] as? String
-        let duration = lengthSeconds.flatMap { Int(\$0) } ?? 0
+        let duration = lengthSeconds.flatMap { Int($0) } ?? 0
 
         return SongMetadata(title: title, artistName: artistName, thumbnailUrl: thumbnailUrl, duration: duration, albumName: nil)
     }
@@ -71,7 +71,7 @@ public actor MutationService {
         lastOrphanRepair = Date()
         let orphans: [String]
         do {
-            orphans = try await store.fetchOrphanSongIds().filter { !unrecoverableOrphans.contains(\$0) }
+            orphans = try await store.fetchOrphanSongIds().filter { !unrecoverableOrphans.contains($0) }
         } catch {
             return
         }
@@ -434,7 +434,7 @@ public actor MutationService {
            let mfRenderer = microformat["microformatDataRenderer"] as? [String: Any],
            let url = mfRenderer["urlCanonical"] as? String,
            let components = URLComponents(string: url),
-           let list = components.queryItems?.first(where: { \$0.name == "list" })?.value,
+           let list = components.queryItems?.first(where: { $0.name == "list" })?.value,
            list.hasPrefix("OLAK") {
             found = list
         }
