@@ -127,21 +127,34 @@ enum SearchParser {
             "Profiles"
         ]
 
-        let grouped = Dictionary(grouping: allSections, by: { \$0.title })
+        let grouped = Dictionary(grouping: allSections, by: { (sec: SearchSection) -> String in
+            sec.title
+        })
 
-        let merged = grouped.map { key, value in
-            SearchSection(
+        let merged: [SearchSection] = grouped.map { key, value in
+            let mergedItems: [YTItem] = value.flatMap { (sec: SearchSection) -> [YTItem] in
+                sec.items
+            }
+            let mergedContinuation: String? = value.compactMap { (sec: SearchSection) -> String? in
+                sec.continuation
+            }.first
+            let mergedParams: String? = value.compactMap { (sec: SearchSection) -> String? in
+                sec.categoryParams
+            }.first
+
+            return SearchSection(
                 title: key,
-                items: value.flatMap { \$0.items },
-                continuation: value.compactMap(\.continuation).first,
-                categoryParams: value.compactMap(\.categoryParams).first
+                items: mergedItems,
+                continuation: mergedContinuation,
+                categoryParams: mergedParams
             )
         }
-        .sorted {
-            (sectionOrder.firstIndex(of: \$0.title) ?? 999) <
-            (sectionOrder.firstIndex(of: \$1.title) ?? 999)
+
+        return merged.sorted { lhs, rhs in
+            let lhsRank = sectionOrder.firstIndex(of: lhs.title) ?? 999
+            let rhsRank = sectionOrder.firstIndex(of: rhs.title) ?? 999
+            return lhsRank < rhsRank
         }
-        return merged
     }
 
     static func parseContinuationItems(from json: [String: Any]) -> (items: [YTItem], continuation: String?) {
@@ -211,11 +224,12 @@ enum SearchParser {
             return params
         }
 
-        if let moreButton = (shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any],
-           let nav = (moreButton["navigationEndpoint"] as? [String: Any]) ?? (moreButton["command"] as? [String: Any]),
-           let searchEndpoint = nav["searchEndpoint"] as? [String: Any],
-           let params = searchEndpoint["params"] as? String {
-            return params
+        if let moreButton = (shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any] {
+            let nav = (moreButton["navigationEndpoint"] as? [String: Any]) ?? (moreButton["command"] as? [String: Any])
+            if let searchEndpoint = nav?["searchEndpoint"] as? [String: Any],
+               let params = searchEndpoint["params"] as? String {
+                return params
+            }
         }
 
         return nil
