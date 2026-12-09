@@ -235,7 +235,9 @@ final class SearchViewModel {
                     ?? parsedSections.first
 
                 if let matching {
-                    self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: matching.items)
+                    self.expandedItems = matching.items.isEmpty
+                        ? section.items
+                        : Self.mergeUnique(existing: matching.items, incoming: section.items)
                     self.expandedContinuation = matching.continuation
                 }
             } catch {
@@ -247,8 +249,31 @@ final class SearchViewModel {
     }
 
     func loadMoreSectionResults() {
-        // InnerTubeClient continuation support can be added here when needed.
-        expandedContinuation = nil
+        guard let token = expandedContinuation, !token.isEmpty, !isLoadingMoreSection else { return }
+        sectionTask?.cancel()
+        isLoadingMoreSection = true
+
+        let query = submittedQuery
+
+        sectionTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.isLoadingMoreSection = false }
+
+            do {
+                let rawContinuation = try await SearchService.shared.searchContinuation(
+                    query: query,
+                    token: token
+                )
+                guard !Task.isCancelled else { return }
+                let parsed = SearchParser.parseContinuationItems(from: rawContinuation)
+                self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: parsed.items)
+                self.expandedContinuation = parsed.continuation
+            } catch {
+                if !Self.isCancellation(error) {
+                    Log.search.error("Failed to load more section items: \(error)")
+                }
+            }
+        }
     }
 
     func closeExpandedSection() {
