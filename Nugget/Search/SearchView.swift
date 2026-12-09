@@ -25,6 +25,9 @@ struct SearchView: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .toolbar(.hidden, for: .navigationBar)
             .detailRouteDestinations()
+            .sheet(item: $viewModel.expandedSection) { section in
+                expandedSectionSheet(section)
+            }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
                     router.searchPath.append(route)
@@ -220,7 +223,7 @@ struct SearchView: View {
                 }
 
                 ForEach(viewModel.filteredResults) { section in
-                    sectionHeader(section.title)
+                    sectionHeader(section)
 
                     switch section.title {
                     case "Artists":
@@ -242,18 +245,67 @@ struct SearchView: View {
         .miniPlayerTracksScroll()
     }
 
-    /// Section title with chevron — taps drill into (or clear) the filter.
-    private func sectionHeader(_ title: String) -> some View {
-        Button {
-            if viewModel.selectedSectionFilter == title {
-                viewModel.selectedSectionFilter = nil
-            } else {
-                viewModel.selectedSectionFilter = title
-                viewModel.isShowingLibrary = false
+    private func expandedSectionSheet(_ section: SearchSection) -> some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(viewModel.expandedItems, id: \.id) { item in
+                        YouTubeListItemView(item: item, onTap: {
+                            viewModel.closeExpandedSection()
+                            handleItemTap(item)
+                        }, onNavigate: { route in
+                            viewModel.closeExpandedSection()
+                            pendingRoute = route
+                        })
+                    }
+
+                    if viewModel.expandedContinuation != nil {
+                        Button {
+                            viewModel.loadMoreSectionResults()
+                        } label: {
+                            HStack {
+                                Spacer()
+                                if viewModel.isLoadingMoreSection {
+                                    ProgressView()
+                                } else {
+                                    Text("Load more \(section.title)")
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(settings.accentColor)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 16)
+                        }
+                        .buttonStyle(.plain)
+                    } else if viewModel.isLoadingMoreSection {
+                        HStack {
+                            Spacer()
+                            ProgressView()
+                                .padding(.vertical, 16)
+                            Spacer()
+                        }
+                    }
+                }
             }
+            .navigationTitle(section.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        viewModel.closeExpandedSection()
+                    }
+                }
+            }
+        }
+    }
+
+    /// Section title with chevron — taps open the expanded category view.
+    private func sectionHeader(_ section: SearchSection) -> some View {
+        Button {
+            viewModel.openSection(section)
         } label: {
             HStack(spacing: 4) {
-                Text(LocalizedStringKey(title))
+                Text(LocalizedStringKey(section.title))
                     .font(.headline)
                     .fontWeight(.bold)
                     .foregroundStyle(.primary)
