@@ -1,6 +1,6 @@
 //
 // SearchService.swift
-// Nugget
+//  Nugget
 //
 // Created on 30/06/2026.
 //
@@ -10,36 +10,21 @@ import GRDB
 
 actor SearchService {
     nonisolated static let shared = SearchService()
-
     private let innerTube = InnerTubeClient.nuggetShared
     private let db = DatabaseService.shared
     private var searchTask: Task<[String: Any], Error>?
     private var searchGeneration = 0
 
-    func search(
-        query: String,
-        params: String? = nil,
-        continuation: String? = nil,
-        client: YouTubeClient = .webRemix
-    ) async throws -> [String: Any] {
+    func search(query: String, params: String? = nil, client: YouTubeClient = .webRemix) async throws -> [String: Any] {
         searchTask?.cancel()
         searchGeneration += 1
         let generation = searchGeneration
-
-        let task = Task {
-            try await innerTube.search(
-                query: query,
-                params: params,
-                continuation: continuation,
-                client: client
-            )
+        let task = Task { () -> [String: Any] in
+            try await innerTube.search(query: query, params: params, client: client)
         }
-
         searchTask = task
         let result = try await task.value
-        guard generation == searchGeneration else {
-            throw CancellationError()
-        }
+        guard generation == searchGeneration else { throw CancellationError() }
         return result
     }
 
@@ -52,41 +37,15 @@ actor SearchService {
 
     func localSearch(query: String) async throws -> LocalSearchResults {
         let pattern = "%\(query)%"
-
         async let songs = db.fetchAll(
             SongEntity.self,
-            sql: """
-            SELECT * FROM song
-            WHERE title LIKE ? OR artist_name LIKE ?
-            ORDER BY total_play_time DESC
-            LIMIT 50
-            """,
+            sql: "SELECT * FROM song WHERE title LIKE ? OR artist_name LIKE ? ORDER BY total_play_time DESC LIMIT 50",
             arguments: [pattern, pattern]
         )
-
-        async let artists = db.fetchAll(
-            ArtistEntity.self,
-            sql: "SELECT * FROM artist WHERE name LIKE ? LIMIT 20",
-            arguments: [pattern]
-        )
-
-        async let albums = db.fetchAll(
-            AlbumEntity.self,
-            sql: "SELECT * FROM album WHERE title LIKE ? LIMIT 20",
-            arguments: [pattern]
-        )
-
-        async let playlists = db.fetchAll(
-            PlaylistEntity.self,
-            sql: "SELECT * FROM playlist WHERE name LIKE ? LIMIT 20",
-            arguments: [pattern]
-        )
-
-        return try await LocalSearchResults(
-            songs: songs,
-            artists: artists,
-            albums: albums,
-            playlists: playlists
-        )
+        async let artists = db.fetchAll(ArtistEntity.self, sql: "SELECT * FROM artist WHERE name LIKE ? LIMIT 20", arguments: [pattern])
+        async let albums = db.fetchAll(AlbumEntity.self, sql: "SELECT * FROM album WHERE title LIKE ? LIMIT 20", arguments: [pattern])
+        async let playlists = db.fetchAll(PlaylistEntity.self, sql: "SELECT * FROM playlist WHERE name LIKE ? LIMIT 20", arguments: [pattern])
+        let results = try await LocalSearchResults(songs: songs, artists: artists, albums: albums, playlists: playlists)
+        return results
     }
 }
