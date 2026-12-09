@@ -28,6 +28,10 @@ actor SearchService {
         return result
     }
 
+    func searchContinuation(query: String, token: String, client: YouTubeClient = .webRemix) async throws -> [String: Any] {
+        try await innerTube.search(query: query, continuation: token, client: client)
+    }
+
     struct LocalSearchResults {
         var songs: [SongEntity] = []
         var artists: [ArtistEntity] = []
