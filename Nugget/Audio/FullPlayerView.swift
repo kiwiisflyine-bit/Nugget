@@ -624,8 +624,9 @@ struct FullPlayerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .trailing, spacing: 12) {
                     verticalSecondaryActionsColumn
+                        .padding(.trailing, 4)
 
                     HStack(spacing: 4) {
                         PlayerDislikeButton(
