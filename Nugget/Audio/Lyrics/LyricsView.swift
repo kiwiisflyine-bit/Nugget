@@ -67,6 +67,11 @@ struct LyricsView<ProgressSlider: View>: View {
         return likeStore.isSpotifyLiked(videoId: song.videoId)
     }
 
+    private var isDisliked: Bool {
+        guard let song = currentSong else { return false }
+        return likeStore.isDisliked(videoId: song.videoId)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             headerBar
@@ -427,18 +432,31 @@ struct LyricsView<ProgressSlider: View>: View {
 
             Spacer()
 
-            PlayerLikeButton(
-                isYouTubeLiked: isYouTubeLiked,
-                isSpotifyLiked: isSpotifyLiked,
-                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                activeColor: primaryForeground,
-                inactiveColor: primaryForeground,
-                fontSize: 32
-            ) {
-                guard let song = currentSong else { return }
-                Task { await likeStore.toggle(song: song) }
+            HStack(spacing: 4) {
+                PlayerDislikeButton(
+                    isDisliked: isDisliked,
+                    activeColor: primaryForeground,
+                    inactiveColor: primaryForeground,
+                    fontSize: 32
+                ) {
+                    guard let song = currentSong else { return }
+                    np.dislikeAndSkip(song: song)
+                }
+                .frame(width: 48, height: 48)
+
+                PlayerLikeButton(
+                    isYouTubeLiked: isYouTubeLiked,
+                    isSpotifyLiked: isSpotifyLiked,
+                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                    activeColor: primaryForeground,
+                    inactiveColor: primaryForeground,
+                    fontSize: 32
+                ) {
+                    guard let song = currentSong else { return }
+                    Task { await likeStore.toggle(song: song) }
+                }
+                .frame(width: 48, height: 48)
             }
-            .frame(width: 48, height: 48)
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
