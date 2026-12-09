@@ -24,6 +24,7 @@ enum SearchSort: String, CaseIterable {
         }
     }
 }
+
 /// Drives the search screen.
 ///
 /// Results belong to the last *submitted* query and stay visible until a
@@ -63,6 +64,13 @@ final class SearchViewModel {
     private(set) var submittedQuery = ""
 
     private(set) var results: [SearchSection] = []
+
+    // MARK: - Expanded category ("Songs >", "Videos >", etc.)
+
+    var expandedSection: SearchSection?
+    private(set) var expandedItems: [YTItem] = []
+    private(set) var expandedContinuation: String?
+    private(set) var isLoadingMoreSection = false
 
     // MARK: - Local matches (populated per submission, for Library filter)
 
@@ -115,6 +123,7 @@ final class SearchViewModel {
     var searchHistory: [SearchHistoryEntity] = []
 
     private var fetchTask: Task<Void, Never>?
+    private var sectionTask: Task<Void, Never>?
 
     private static let historyKey = "Search.history"
     private static let historyNewestFirstKey = "Search.historyNewestFirst"
@@ -132,8 +141,8 @@ final class SearchViewModel {
 
     // MARK: - Derived content
 
-    /// Canonical display order: songs first, then albums, artists, videos.
-    static let displayOrder = ["Songs", "Albums", "Artists", "Videos", "Playlists", "Podcasts", "Episodes"]
+    /// Top result stays first, followed by Songs, Albums, Artists, Videos, etc.
+    static let displayOrder = ["Top result", "Songs", "Albums", "Artists", "Videos", "Playlists", "Podcasts", "Episodes"]
 
     var availableFilters: [String] {
         var filters = ["Library"]
@@ -149,7 +158,12 @@ final class SearchViewModel {
             results.first { $0.title == title }
         } + results.filter { !Self.displayOrder.contains($0.title) }
         return ordered.map { section in
-            SearchSection(title: section.title, items: sortedItems(section))
+            SearchSection(
+                title: section.title,
+                items: sortedItems(section),
+                continuation: section.continuation,
+                categoryParams: section.categoryParams
+            )
         }
     }
 
@@ -190,6 +204,59 @@ final class SearchViewModel {
             }
         }
         return sections
+    }
+
+    // MARK: - Section expansion ("Songs >")
+
+    func openSection(_ section: SearchSection) {
+        sectionTask?.cancel()
+        expandedSection = section
+        expandedItems = section.items
+        expandedContinuation = section.continuation
+        isLoadingMoreSection = true
+
+        let query = submittedQuery
+        let categoryParams = section.categoryParams
+        let sectionTitle = section.title
+
+        sectionTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.isLoadingMoreSection = false }
+
+            do {
+                let rawCategory = try await SearchService.shared.search(
+                    query: query,
+                    params: categoryParams
+                )
+                guard !Task.isCancelled else { return }
+                let parsedSections = SearchParser.parseSearchResults(from: rawCategory)
+                let matching = parsedSections.first { $0.title == sectionTitle }
+                    ?? parsedSections.first { $0.title == "Songs" && sectionTitle == "Songs" }
+                    ?? parsedSections.first
+
+                if let matching {
+                    self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: matching.items)
+                    self.expandedContinuation = matching.continuation
+                }
+            } catch {
+                if !Self.isCancellation(error) {
+                    Log.search.error("Failed to expand section '\(sectionTitle)': \(error)")
+                }
+            }
+        }
+    }
+
+    func loadMoreSectionResults() {
+        // InnerTubeClient continuation support can be added here when needed.
+        expandedContinuation = nil
+    }
+
+    func closeExpandedSection() {
+        sectionTask?.cancel()
+        expandedSection = nil
+        expandedItems = []
+        expandedContinuation = nil
+        isLoadingMoreSection = false
     }
 
     // MARK: - Sorting
@@ -297,6 +364,7 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroSongs = []
+        closeExpandedSection()
 
         updateHistory(query: query)
         cancelTasks()
@@ -406,6 +474,7 @@ final class SearchViewModel {
     /// Clears any shown results and returns to the recent-searches state.
     private func resetToIdle() {
         cancelTasks()
+        closeExpandedSection()
         submittedQuery = ""
         results = []
         localSongs = []
@@ -472,8 +541,19 @@ final class SearchViewModel {
 
     // MARK: - Private helpers
 
+    private static func mergeUnique(existing: [YTItem], incoming: [YTItem]) -> [YTItem] {
+        var seen = Set(existing.map(\.id))
+        var merged = existing
+        for item in incoming where !seen.contains(item.id) {
+            seen.insert(item.id)
+            merged.append(item)
+        }
+        return merged
+    }
+
     private func cancelTasks() {
         fetchTask?.cancel()
+        sectionTask?.cancel()
     }
 
     private static func isCancellation(_ error: Error) -> Bool {
