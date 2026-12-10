@@ -82,10 +82,11 @@ enum SearchParser {
 
                 guard !items.isEmpty else { continue }
 
+                let titleText = runsText(shelf["title"])
                 let continuation = extractContinuationToken(from: shelf)
-                let categoryParams = extractSearchParams(from: shelf)
+                let categoryParams = extractSearchParams(from: shelf) ?? fallbackCategoryParams(for: titleText)
 
-                if let title = runsText(shelf["title"]) {
+                if let title = titleText {
                     allSections.append(
                         SearchSection(
                             title: title,
@@ -217,25 +218,39 @@ enum SearchParser {
         return nil
     }
 
-    private static func extractSearchParams(from shelf: [String: Any]) -> String? {
-        let candidates: [[String: Any]?] = [
-            shelf["bottomEndpoint"] as? [String: Any],
-            (shelf["bottomText"] as? [String: Any])?["navigationEndpoint"] as? [String: Any],
-            ((shelf["bottomText"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["navigationEndpoint"] as? [String: Any],
-            ((shelf["title"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["navigationEndpoint"] as? [String: Any],
-            ((shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any])?["navigationEndpoint"] as? [String: Any],
-            ((shelf["moreContentButton"] as? [String: Any])?["buttonRenderer"] as? [String: Any])?["command"] as? [String: Any]
-        ]
-
-        for endpoint in candidates {
-            if let searchEndpoint = endpoint?["searchEndpoint"] as? [String: Any],
+    private static func extractSearchParams(from node: Any) -> String? {
+        if let dict = node as? [String: Any] {
+            if let searchEndpoint = dict["searchEndpoint"] as? [String: Any],
                let params = searchEndpoint["params"] as? String,
                !params.isEmpty {
                 return params
             }
+            for (_, value) in dict {
+                if let found = extractSearchParams(from: value) {
+                    return found
+                }
+            }
+        } else if let array = node as? [Any] {
+            for element in array {
+                if let found = extractSearchParams(from: element) {
+                    return found
+                }
+            }
         }
-
         return nil
+    }
+
+    /// Standard YouTube Music filter `params` for category shelves when `searchEndpoint`
+    /// is omitted from the initial shelf payload.
+    private static func fallbackCategoryParams(for title: String?) -> String? {
+        switch title {
+        case "Songs": return "EgWKAQIIAWoKEAMQBBAKEAkQEA%3D%3D"
+        case "Videos": return "EgWKAQIQAWoKEAMQBBAKEAkQEA%3D%3D"
+        case "Albums": return "EgWKAQIYAWoKEAMQBBAKEAkQEA%3D%3D"
+        case "Artists": return "EgWKAQIgAWoKEAMQBBAKEAkQEA%3D%3D"
+        case "Playlists": return "EgWKAQIoAWoKEAMQBBAKEAkQEA%3D%3D"
+        default: return nil
+        }
     }
 
     private static func groupItemsByType(_ items: [YTItem]) -> [SearchSection] {
