@@ -82,11 +82,13 @@ enum SearchParser {
 
                 guard !items.isEmpty else { continue }
 
-                let titleText = runsText(shelf["title"])
+                let titleText = runsText(shelf["title"])?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let continuation = extractContinuationToken(from: shelf)
-                let categoryParams = extractSearchParams(from: shelf) ?? fallbackCategoryParams(for: titleText)
+                let categoryParams = extractSearchParams(from: shelf)
+                    ?? extractSearchParams(from: sectionDict)
+                    ?? fallbackCategoryParams(for: titleText)
 
-                if let title = titleText {
+                if let title = titleText, !title.isEmpty {
                     allSections.append(
                         SearchSection(
                             title: title,
@@ -240,15 +242,13 @@ enum SearchParser {
         return nil
     }
 
-    /// Standard YouTube Music filter `params` for category shelves when `searchEndpoint`
-    /// is omitted from the initial shelf payload.
     private static func fallbackCategoryParams(for title: String?) -> String? {
-        switch title {
-        case "Songs": return "EgWKAQIIAWoKEAMQBBAKEAkQEA%3D%3D"
-        case "Videos": return "EgWKAQIQAWoKEAMQBBAKEAkQEA%3D%3D"
-        case "Albums": return "EgWKAQIYAWoKEAMQBBAKEAkQEA%3D%3D"
-        case "Artists": return "EgWKAQIgAWoKEAMQBBAKEAkQEA%3D%3D"
-        case "Playlists": return "EgWKAQIoAWoKEAMQBBAKEAkQEA%3D%3D"
+        switch title?.lowercased() {
+        case "songs": return "EgWKAQIIAWoKEAMQBBAKEAkQEA=="
+        case "videos": return "EgWKAQIQAWoKEAMQBBAKEAkQEA=="
+        case "albums": return "EgWKAQIYAWoKEAMQBBAKEAkQEA=="
+        case "artists": return "EgWKAQIgAWoKEAMQBBAKEAkQEA=="
+        case "playlists": return "EgWKAQIoAWoKEAMQBBAKEAkQEA=="
         default: return nil
         }
     }
