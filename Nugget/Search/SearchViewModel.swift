@@ -219,6 +219,8 @@ final class SearchViewModel {
         let categoryParams = section.categoryParams
         let sectionTitle = section.title
 
+        Log.search.debug("Expand '\(sectionTitle)' params=\(categoryParams ?? "nil") cont=\(section.continuation ?? "nil") initial=\(section.items.count)")
+
         sectionTask = Task { [weak self] in
             guard let self else { return }
             defer { self.isLoadingMoreSection = false }
@@ -230,6 +232,9 @@ final class SearchViewModel {
                 )
                 guard !Task.isCancelled else { return }
                 let parsedSections = SearchParser.parseSearchResults(from: rawCategory)
+                let summary = parsedSections.map { "\($0.title):\($0.items.count)(cont:\($0.continuation != nil ? "yes" : "no"))" }.joined(separator: ", ")
+                Log.search.debug("Expand response for '\(sectionTitle)': [\(summary)]")
+
                 let matching = parsedSections.first { $0.title == sectionTitle }
                     ?? parsedSections.first { $0.title == "Songs" && sectionTitle == "Songs" }
                     ?? parsedSections.first
@@ -239,6 +244,7 @@ final class SearchViewModel {
                         ? section.items
                         : Self.mergeUnique(existing: matching.items, incoming: section.items)
                     self.expandedContinuation = matching.continuation
+                    Log.search.debug("Expanded '\(sectionTitle)' total=\(self.expandedItems.count) nextCont=\(self.expandedContinuation ?? "nil")")
                 }
             } catch {
                 if !Self.isCancellation(error) {
@@ -254,6 +260,7 @@ final class SearchViewModel {
         isLoadingMoreSection = true
 
         let query = submittedQuery
+        Log.search.debug("Load more section query='\(query)' cont=\(token.prefix(16))...")
 
         sectionTask = Task { [weak self] in
             guard let self else { return }
@@ -266,6 +273,7 @@ final class SearchViewModel {
                 )
                 guard !Task.isCancelled else { return }
                 let parsed = SearchParser.parseContinuationItems(from: rawContinuation)
+                Log.search.debug("Continuation returned \(parsed.items.count) items nextCont=\(parsed.continuation ?? "nil")")
                 self.expandedItems = Self.mergeUnique(existing: self.expandedItems, incoming: parsed.items)
                 self.expandedContinuation = parsed.continuation
             } catch {
