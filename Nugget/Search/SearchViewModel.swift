@@ -208,6 +208,17 @@ final class SearchViewModel {
 
     // MARK: - Section expansion ("Songs >")
 
+    private static func defaultCategoryParams(for title: String) -> String? {
+        switch title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "songs": return "EgWKAQIIAWoKEAMQBBAKEAkQEA=="
+        case "videos": return "EgWKAQIQAWoKEAMQBBAKEAkQEA=="
+        case "albums": return "EgWKAQIYAWoKEAMQBBAKEAkQEA=="
+        case "artists": return "EgWKAQIgAWoKEAMQBBAKEAkQEA=="
+        case "playlists": return "EgWKAQIoAWoKEAMQBBAKEAkQEA=="
+        default: return nil
+        }
+    }
+
     func openSection(_ section: SearchSection) {
         sectionTask?.cancel()
         expandedSection = section
@@ -216,8 +227,8 @@ final class SearchViewModel {
         isLoadingMoreSection = true
 
         let query = submittedQuery
-        let categoryParams = section.categoryParams
         let sectionTitle = section.title
+        let categoryParams = section.categoryParams ?? Self.defaultCategoryParams(for: sectionTitle)
 
         Log.search.debug("Expand '\(sectionTitle)' params=\(categoryParams ?? "nil") cont=\(section.continuation ?? "nil") initial=\(section.items.count)")
 
