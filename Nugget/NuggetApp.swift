@@ -12,6 +12,7 @@ import UIKit
 @main
 struct NuggetApp: App {
     @State private var settings = SettingsStore.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         configureNuke()
@@ -66,6 +67,18 @@ struct NuggetApp: App {
                 .tint(settings.accentColor)
                 .environment(settings)
                 .environment(\.downloadManager, DownloadManager.shared)
+                .task {
+                    await AutomaticPhotoTransfer.shared.update(
+                        isForeground: scenePhase == .active
+                    )
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    Task {
+                        await AutomaticPhotoTransfer.shared.update(
+                            isForeground: newPhase == .active
+                        )
+                    }
+                }
         }
     }
 
@@ -81,11 +94,23 @@ struct NuggetApp: App {
     }
 
     private func ensureDirectories() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        try? FileManager.default.createDirectory(at: docs.appendingPathComponent("Downloads"), withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: docs.appendingPathComponent("Player"), withIntermediateDirectories: true)
+        let docs =
+            FileManager.default.urls(
+                for: .documentDirectory,
+                in: .userDomainMask
+            ).first
+            ?? FileManager.default.temporaryDirectory
+
+        try? FileManager.default.createDirectory(
+            at: docs.appendingPathComponent("Downloads"),
+            withIntermediateDirectories: true
+        )
+
+        try? FileManager.default.createDirectory(
+            at: docs.appendingPathComponent("Player"),
+            withIntermediateDirectories: true
+        )
     }
 }
-
 
 typealias TropApp = NuggetApp
