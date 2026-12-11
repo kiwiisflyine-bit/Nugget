@@ -33,6 +33,14 @@ struct SettingsView: View {
             } header: {
                 Text("Playback & Offline")
             }
+            
+            Section {
+                SettingsNavigationRow("Transfer to PC", icon: "pc") {
+                    PCTransferView()
+                }
+            } header: {
+                Text("File Transfer")
+            }
 
             Section {
                 SettingsNavigationRow("Content", icon: "globe") {
