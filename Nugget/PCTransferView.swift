@@ -1,32 +1,45 @@
-import SwiftUI
 import PhotosUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 struct PCTransferView: View {
-    @State private var host = UserDefaults.standard.string(
-        forKey: "transfer.host"
-    ) ?? ""
-
-    @State private var portText = UserDefaults.standard.string(
-        forKey: "transfer.port"
-    ) ?? "8000"
-
-    @State private var token = UserDefaults.standard.string(
-        forKey: "transfer.token"
-    ) ?? ""
+    @AppStorage("transfer.mode") private var mode = "manual"
+    @AppStorage("transfer.host") private var host = ""
+    @AppStorage("transfer.port") private var portText = "8000"
+    @AppStorage("transfer.token") private var token = ""
 
     @State private var selectedPhotos: [PhotosPickerItem] = []
-    @State private var selectedFileURLs: [URL] = []
-
+    @State private var selectedFiles: [URL] = []
     @State private var showFileImporter = false
     @State private var isTransferring = false
     @State private var statusMessage = ""
 
-    private let transferClient = LocalTransferClient()
+    private let client = LocalTransferClient()
+
+    private var port: Int? {
+        Int(portText)
+    }
 
     var body: some View {
         Form {
-            Section("PC Receiver") {
+            Section("Transfer mode") {
+                Picker("Mode", selection: $mode) {
+                    Text("Manual").tag("manual")
+                    Text("Automatic").tag("automatic")
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: mode) { _, _ in
+                    updateAutomaticTransfer()
+                }
+
+                Text(mode == "automatic"
+                     ? "Transfers accessible photos and videos while Nugget is open. iOS may pause transfers in the background."
+                     : "Choose Photos or Files items, then tap Transfer.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("PC receiver") {
                 TextField("PC IP address", text: $host)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -36,51 +49,62 @@ struct PCTransferView: View {
 
                 SecureField("Pairing token", text: $token)
 
-                Button("Test Connection") {
+                Button("Test connection") {
                     Task { await testConnection() }
                 }
                 .disabled(isTransferring)
 
-                Text("Example: 192.168.1.25")
+                Text("Use the PC's local IP address, for example 192.168.1.25. Nugget and the PC must be on the same Wi-Fi.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Photos and Videos") {
-                PhotosPicker(
-                    selection: $selectedPhotos,
-                    maxSelectionCount: 50,
-                    matching: .any(of: [.images, .videos]),
-                    photoLibrary: .shared()
-                ) {
-                    Label("Select Photos", systemImage: "photo.on.rectangle")
-                }
+            if mode == "manual" {
+                Section("Photos and videos") {
+                    PhotosPicker(
+                        selection: $selectedPhotos,
+                        maxSelectionCount: 50,
+                        matching: .any(of: [.images, .videos])
+                    ) {
+                        Label("Select photos or videos", systemImage: "photo.on.rectangle")
+                    }
 
-                Text("\(selectedPhotos.count) selected")
-                    .foregroundStyle(.secondary)
+                    Text("\(selectedPhotos.count) selected")
+                        .foregroundStyle(.secondary)
 
-                if !selectedPhotos.isEmpty {
-                    Button("Transfer Photos") {
+                    Button("Transfer selected Photos items") {
                         Task { await transferPhotos() }
                     }
+                    .disabled(selectedPhotos.isEmpty || isTransferring)
+                }
+
+                Section("Files app") {
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("Choose files", systemImage: "folder")
+                    }
                     .disabled(isTransferring)
-                }
-            }
 
-            Section("Files") {
-                Button {
-                    showFileImporter = true
-                } label: {
-                    Label("Select Files", systemImage: "folder")
-                }
-                .disabled(isTransferring)
+                    Text("\(selectedFiles.count) selected")
+                        .foregroundStyle(.secondary)
 
-                Text("\(selectedFileURLs.count) selected")
-                    .foregroundStyle(.secondary)
-
-                if !selectedFileURLs.isEmpty {
-                    Button("Transfer Files") {
+                    Button("Transfer selected files") {
                         Task { await transferFiles() }
+                    }
+                    .disabled(selectedFiles.isEmpty || isTransferring)
+                }
+            } else {
+                Section("Automatic Photos transfer") {
+                    Text("Automatic transfer needs Photos access. iOS may offer full or limited access. Nugget transfers only items that Photos makes available to it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Button("Enable and scan Photos now") {
+                        Task {
+                            await AutomaticPhotoTransfer.shared.update(isForeground: true)
+                            statusMessage = "Automatic transfer started. Keep Nugget open while it runs."
+                        }
                     }
                     .disabled(isTransferring)
                 }
@@ -105,27 +129,33 @@ struct PCTransferView: View {
             allowedContentTypes: [.item],
             allowsMultipleSelection: true
         ) { result in
-            if case .success(let urls) = result {
-                selectedFileURLs = urls
+            switch result {
+            case .success(let urls):
+                selectedFiles = urls
+            case .failure(let error):
+                statusMessage = error.localizedDescription
+            }
+        }
+        .onChange(of: host) { _, _ in updateAutomaticTransfer() }
+        .onChange(of: portText) { _, _ in updateAutomaticTransfer() }
+        .onChange(of: token) { _, _ in updateAutomaticTransfer() }
+        .onDisappear {
+            Task {
+                await AutomaticPhotoTransfer.shared.update(isForeground: false)
             }
         }
     }
 
-    private var port: Int? {
-        Int(portText)
-    }
-
-    private func saveSettings() {
-        UserDefaults.standard.set(host, forKey: "transfer.host")
-        UserDefaults.standard.set(portText, forKey: "transfer.port")
-        UserDefaults.standard.set(token, forKey: "transfer.token")
+    private func updateAutomaticTransfer() {
+        guard mode == "automatic" else { return }
+        Task {
+            await AutomaticPhotoTransfer.shared.update(isForeground: true)
+        }
     }
 
     private func testConnection() async {
-        saveSettings()
-
         guard let port else {
-            await updateStatus("Enter a valid port.")
+            statusMessage = "Enter a valid port."
             return
         }
 
@@ -133,18 +163,16 @@ struct PCTransferView: View {
         defer { isTransferring = false }
 
         do {
-            try await transferClient.ping(host: host, port: port, token: token)
-            await updateStatus("Connected to the PC.")
+            try await client.testConnection(host: host, port: port, token: token)
+            statusMessage = "Connected to the PC receiver."
         } catch {
-            await updateStatus(error.localizedDescription)
+            statusMessage = error.localizedDescription
         }
     }
 
     private func transferPhotos() async {
-        saveSettings()
-
         guard let port else {
-            await updateStatus("Enter a valid port.")
+            statusMessage = "Enter a valid port."
             return
         }
 
@@ -153,26 +181,22 @@ struct PCTransferView: View {
 
         do {
             for (index, item) in selectedPhotos.enumerated() {
-                await updateStatus(
-                    "Loading photo \(index + 1)/\(selectedPhotos.count)..."
-                )
+                statusMessage = "Loading item \(index + 1) of \(selectedPhotos.count)..."
 
                 guard let data = try await item.loadTransferable(type: Data.self) else {
-                    await updateStatus("One selected photo could not be loaded.")
-                    continue
+                    throw NSError(
+                        domain: "NuggetTransfer",
+                        code: 2,
+                        userInfo: [NSLocalizedDescriptionKey: "Could not load a selected Photos item."]
+                    )
                 }
 
-                let preferredType = item.supportedContentTypes.first
-                let extensionName = preferredType?.preferredFilenameExtension ?? "dat"
+                let fileExtension = item.supportedContentTypes.first?
+                    .preferredFilenameExtension ?? "dat"
+                let filename = "photo-\(UUID().uuidString).\(fileExtension)"
 
-                let filename =
-                    "photo-\(index + 1)-\(UUID().uuidString).\(extensionName)"
-
-                await updateStatus(
-                    "Uploading photo \(index + 1)/\(selectedPhotos.count)..."
-                )
-
-                try await transferClient.upload(
+                statusMessage = "Transferring item \(index + 1) of \(selectedPhotos.count)..."
+                try await client.upload(
                     data: data,
                     filename: filename,
                     host: host,
@@ -181,17 +205,16 @@ struct PCTransferView: View {
                 )
             }
 
-            await updateStatus("Photos transferred.")
+            statusMessage = "Selected Photos items transferred."
+            selectedPhotos = []
         } catch {
-            await updateStatus(error.localizedDescription)
+            statusMessage = error.localizedDescription
         }
     }
 
     private func transferFiles() async {
-        saveSettings()
-
         guard let port else {
-            await updateStatus("Enter a valid port.")
+            statusMessage = "Enter a valid port."
             return
         }
 
@@ -199,22 +222,18 @@ struct PCTransferView: View {
         defer { isTransferring = false }
 
         do {
-            for (index, url) in selectedFileURLs.enumerated() {
-                let accessed = url.startAccessingSecurityScopedResource()
+            for (index, url) in selectedFiles.enumerated() {
+                statusMessage = "Transferring file \(index + 1) of \(selectedFiles.count)..."
+
+                let hasAccess = url.startAccessingSecurityScopedResource()
                 defer {
-                    if accessed {
+                    if hasAccess {
                         url.stopAccessingSecurityScopedResource()
                     }
                 }
 
-                await updateStatus(
-                    "Uploading file \(index + 1)/\(selectedFileURLs.count)..."
-                )
-
-                let data = try Data(contentsOf: url)
-
-                try await transferClient.upload(
-                    data: data,
+                try await client.upload(
+                    fileURL: url,
                     filename: url.lastPathComponent,
                     host: host,
                     port: port,
@@ -222,14 +241,10 @@ struct PCTransferView: View {
                 )
             }
 
-            await updateStatus("Files transferred.")
+            statusMessage = "Selected Files items transferred."
+            selectedFiles = []
         } catch {
-            await updateStatus(error.localizedDescription)
+            statusMessage = error.localizedDescription
         }
-    }
-
-    @MainActor
-    private func updateStatus(_ message: String) {
-        statusMessage = message
     }
 }
