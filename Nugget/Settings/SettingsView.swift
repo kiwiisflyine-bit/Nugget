@@ -35,7 +35,7 @@ struct SettingsView: View {
             }
             
             Section {
-                SettingsNavigationRow("Transfer to PC", icon: "pc") {
+                SettingsNavigationRow("Transfer to PC", icon: "arrow.up.doc") {
                     PCTransferView()
                 }
             } header: {
