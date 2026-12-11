@@ -17,12 +17,27 @@
 			</array>
 		</dict>
 	</array>
+
 	<key>LASTFM_API_KEY</key>
 	<string>88a116aea6f621f42fd01981c2320404</string>
 	<key>LASTFM_SECRET</key>
 	<string>9d0c8ac8a648a485d2cfa0f552c5615c</string>
+
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nugget uses the local network to transfer photos and files to your PC.</string>
+
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Nugget transfers photos and videos you allow to your PC on the local network.</string>
+
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -30,20 +45,25 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 	</array>
+
 	<key>UIFileSharingEnabled</key>
 	<true/>
+
 	<key>UILaunchScreen</key>
 	<dict/>
+
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -51,6 +71,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+
 	<key>UISupportsDocumentBrowser</key>
 	<true/>
 </dict>
