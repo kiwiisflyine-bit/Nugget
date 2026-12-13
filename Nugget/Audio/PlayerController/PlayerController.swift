@@ -238,8 +238,13 @@ extension PlayerController {
             return
         }
 
-        if let videoId, let title, videoId != NowPlaying.shared.videoId {
-            NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
+        if let videoId, NowPlaying.shared.videoId == nil {
+            if let title {
+                NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
+            }
+        } else if let videoId, NowPlaying.shared.videoId != videoId {
+            Log.player.notice("PlayerController.play discarded before sponsorblock check: videoId mismatch \(videoId) != \(NowPlaying.shared.videoId ?? "nil")")
+            return
         }
 
         let skipStart = await SponsorBlockIntegration.shared.preloadedStartOffset(for: videoId)
@@ -565,6 +570,9 @@ extension PlayerController {
             if !trimmed.isEmpty {
                 if trimmed.range(of: "primitive restart", options: .caseInsensitive) != nil { return }
                 Log.mpv.debug("[\(prefix)] [\(level)] \(trimmed)")
+                if level == "error" || level == "fatal" {
+                    FileLog.shared.append("mpv", level.uppercased(), "[\(prefix)] \(trimmed)")
+                }
                 if let crop = detectedCrop(from: trimmed) {
                     Task { @MainActor in self.applyDetectedCrop(crop) }
                 }
