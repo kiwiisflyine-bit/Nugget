@@ -215,6 +215,11 @@ public enum StreamResolver: Sendable {
                 } else {
                     resolvedStreamUrl = url
                 }
+                if client.useWebPoTokens {
+                    SwiftyTubeLog.info(
+                        "[\(client.clientName)] Direct URL selected itag=\(candidate.itag ?? 0) nChanged=\(resolvedStreamUrl != url)"
+                    )
+                }
                 SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
                 break
             } else if let cipherText = candidate.signatureCipher ?? candidate.cipher {
@@ -228,6 +233,9 @@ public enum StreamResolver: Sendable {
                     let url = try await cipherURL(cipherText, playerJsContent)
                     chosenFormat = candidate
                     resolvedStreamUrl = url
+                    if client.useWebPoTokens {
+                        SwiftyTubeLog.info("[\(client.clientName)] Cipher URL resolved itag=\(candidate.itag ?? 0)")
+                    }
                     SwiftyTubeLog.debug("Resolved cipher URL for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
                     break
                 } catch {
@@ -282,7 +290,9 @@ public enum StreamResolver: Sendable {
         var finalStreamUrl = streamUrl
         if let pot = options.streamingDataPoToken, client.useWebPoTokens {
             finalStreamUrl = Self.appendingPoToken(to: finalStreamUrl, pot: pot)
-            SwiftyTubeLog.debug("Appended &pot= to stream URL")
+            SwiftyTubeLog.info("[\(client.clientName)] Appended &pot= (len=\(pot.count))")
+        } else if client.useWebPoTokens {
+            SwiftyTubeLog.notice("[\(client.clientName)] No streamingDataPoToken available")
         }
 
         let videoDetails = response.videoDetails
@@ -346,10 +356,10 @@ public enum StreamResolver: Sendable {
         return result
     }
 
-    /// Encodes query parameter delimiters so base64 `pot` characters stay intact.
+    /// Encodes query parameter delimiters so base64/base64url `pot` and `sig` stay intact.
     static func encodeQueryValue(_ value: String) -> String {
         var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "&=?#%")
+        allowed.remove(charactersIn: "&=?#%+/")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
