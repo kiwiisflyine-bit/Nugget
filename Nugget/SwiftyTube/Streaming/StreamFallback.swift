@@ -362,11 +362,11 @@ public enum StreamFallback: Sendable {
         _ format: Format,
         providers: StreamResolveProviders = .none
     ) async throws -> String {
-        if let url = format.url, !url.isEmpty { return url }
+        if let url = format.url, !url.isEmpty { return url.decodingHTMLEntities() }
         if let cipherText = format.signatureCipher ?? format.cipher,
            let cipherURL = providers.cipherURL,
            let playerJs = providers.playerJs {
-            return try await cipherURL(cipherText, await playerJs())
+            return (try await cipherURL(cipherText, await playerJs())).decodingHTMLEntities()
         }
         throw StreamError.noStreamUrl
     }
