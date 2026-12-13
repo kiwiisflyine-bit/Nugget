@@ -355,7 +355,9 @@ public enum StreamFallback: Sendable {
         _ format: Format,
         providers: StreamResolveProviders = .none
     ) async throws -> String {
-        if let url = format.url, !url.isEmpty { return url }
+        if let url = format.url, !url.isEmpty {
+            return try await providers.urlTransform?(url) ?? url
+        }
         if let cipherText = format.signatureCipher ?? format.cipher,
            let cipherURL = providers.cipherURL,
            let playerJs = providers.playerJs {
