@@ -173,37 +173,6 @@ public final class CipherWebView: NSObject {
         }
     }
 
-    public func resolveURL(_ url: String) async throws -> String {
-        var resolvedURL = url
-        if let nValue = extractNParam(from: resolvedURL) {
-            if let transformed = try? await evaluateJS(
-                "transformN(\(escapeJs(nValue)))"
-            ), !transformed.isEmpty, transformed != nValue {
-                let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let range = NSRange(resolvedURL.startIndex..., in: resolvedURL)
-                    resolvedURL = regex.stringByReplacingMatches(
-                        in: resolvedURL,
-                        range: range,
-                        withTemplate: "n=\(transformed)"
-                    )
-                }
-            } else {
-                let pattern = "&?n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let range = NSRange(resolvedURL.startIndex..., in: resolvedURL)
-                    resolvedURL = regex.stringByReplacingMatches(
-                        in: resolvedURL,
-                        range: range,
-                        withTemplate: ""
-                    ).replacingOccurrences(of: "?&", with: "?")
-                        .replacingOccurrences(of: "\\?$", with: "", options: .regularExpression)
-                }
-            }
-        }
-        return resolvedURL
-    }
-
     public func resolveCipherURL(cipherText: String) async throws -> String {
         let params = parseQueryString(cipherText)
         guard let urlParam = params["url"] else {
@@ -239,26 +208,24 @@ public final class CipherWebView: NSObject {
             }
         }
 
-        if let nValue = extractNParam(from: url) {
-            if let transformed = try? await evaluateJS(
-                "transformN(\(escapeJs(nValue)))"
-            ), !transformed.isEmpty, transformed != nValue {
-                let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let range = NSRange(url.startIndex..., in: url)
-                    url = regex.stringByReplacingMatches(in: url, range: range, withTemplate: "n=\(transformed)")
-                }
-            } else {
-                let pattern = "&?n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
-                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let range = NSRange(url.startIndex..., in: url)
-                    url = regex.stringByReplacingMatches(in: url, range: range, withTemplate: "")
-                        .replacingOccurrences(of: "?&", with: "?")
-                        .replacingOccurrences(of: "\\?$", with: "", options: .regularExpression)
-                }
-            }
-        }
+        return await transformN(in: url)
+    }
 
+    /// Transforms the `n` query parameter in a stream URL when `n`-transform is active.
+    /// Keeps the original `n` parameter intact if transformation fails or returns unchanged.
+    public func transformN(in url: String) async -> String {
+        guard let nValue = extractNParam(from: url) else { return url }
+        if let transformed = try? await evaluateJS("transformN(\(escapeJs(nValue)))"),
+           !transformed.isEmpty,
+           transformed != nValue {
+            let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
+            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                let range = NSRange(url.startIndex..., in: url)
+                return regex.stringByReplacingMatches(in: url, range: range, withTemplate: "n=\(transformed)")
+            }
+        } else {
+            SwiftyTubeLog.notice("n-transform returned unchanged or nil; keeping original n parameter")
+        }
         return url
     }
 
