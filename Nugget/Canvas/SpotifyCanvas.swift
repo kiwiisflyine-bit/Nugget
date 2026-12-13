@@ -60,7 +60,7 @@ enum CanvasText {
     /// Splits a multi-artist credit on common separators.
     static func splitArtists(_ s: String) -> [String] {
         s.components(separatedBy: CharacterSet(charactersIn: ",&•·|"))
-            .map { normalized(\$0) }
+            .map { normalized($0) }
             .filter { !$0.isEmpty }
     }
 
@@ -356,7 +356,7 @@ enum SpotifyCanvas {
     static func isMatch(gotName: String, gotArtists: [String], wantName: String, wantArtist: String) -> Bool {
         guard CanvasText.normalized(gotName) == CanvasText.normalized(wantName) else { return false }
         let wanted = CanvasText.splitArtists(wantArtist)
-        let credited = gotArtists.map { CanvasText.normalized(\$0) }.filter { !$0.isEmpty }
+        let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty, !credited.isEmpty else { return false }
         return wanted.allSatisfy { want in credited.contains(want) }
     }
@@ -369,7 +369,7 @@ enum SpotifyCanvas {
         else { return false }
 
         let wanted = CanvasText.splitArtists(wantArtist)
-        let credited = gotArtists.map { CanvasText.normalized(\$0) }.filter { !$0.isEmpty }
+        let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty, !credited.isEmpty else { return false }
         return wanted.contains { want in
             credited.contains { cred in cred.contains(want) || want.contains(cred) }
@@ -517,8 +517,8 @@ enum SpotifyCanvas {
 
     /// `CanvasRequest { repeated Track tracks = 1; Track { string track_uri = 1; } }`
     private static func fetchViaCanvaz(trackUri: String, token: String) async -> FetchURLResult {
-        let track = CanvasProtobuf.encode { \$0.writeString(field: 1, value: trackUri) }
-        let body = CanvasProtobuf.encode { \$0.writeBytes(field: 1, value: track) }
+        let track = CanvasProtobuf.encode { $0.writeString(field: 1, value: trackUri) }
+        let body = CanvasProtobuf.encode { $0.writeBytes(field: 1, value: track) }
         guard let url = URL(string: CanvasEndpoints.canvazCache) else { return .transientFailure }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -535,7 +535,7 @@ enum SpotifyCanvas {
             return (http.statusCode == 404 || http.statusCode == 204) ? .notFound : .transientFailure
         }
         let hits = CanvasProtobuf.decodeCanvases(data)
-        if let own = hits.first(where: { \$0.trackUri == trackUri }) ?? hits.first, let url = own.url {
+        if let own = hits.first(where: { $0.trackUri == trackUri }) ?? hits.first, let url = own.url {
             return .found(url)
         }
         guard let text = String(data: data, encoding: .isoLatin1),
@@ -790,7 +790,7 @@ enum CanvasProtobuf {
         }
 
         mutating func readString() -> String? {
-            readBytes().flatMap { String(data: \$0, encoding: .utf8) }
+            readBytes().flatMap { String(data: $0, encoding: .utf8) }
         }
 
         mutating func skipField(tag: UInt64) {
