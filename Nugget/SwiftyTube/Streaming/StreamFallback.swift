@@ -173,11 +173,12 @@ public enum StreamFallback: Sendable {
                     let valid = await StreamResolver.validateStream(
                         url: result.streamUrl,
                         userAgent: result.userAgent,
+                        clientName: result.clientName,
                         onStreamRejection: providers.onStreamRejection
                     )
                     guard valid else {
                         lastError = StreamError.validationFailed(result.clientName)
-                        SwiftyTubeLog.debug("\(result.clientName) Range validation failed, trying next")
+                        SwiftyTubeLog.notice("\(result.clientName) Range validation failed, trying next")
                         continue
                     }
                 }
@@ -355,9 +356,7 @@ public enum StreamFallback: Sendable {
         _ format: Format,
         providers: StreamResolveProviders = .none
     ) async throws -> String {
-        if let url = format.url, !url.isEmpty {
-            return try await providers.urlTransform?(url) ?? url
-        }
+        if let url = format.url, !url.isEmpty { return url }
         if let cipherText = format.signatureCipher ?? format.cipher,
            let cipherURL = providers.cipherURL,
            let playerJs = providers.playerJs {
