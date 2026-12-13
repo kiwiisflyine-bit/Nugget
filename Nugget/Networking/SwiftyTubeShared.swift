@@ -62,17 +62,24 @@ extension StreamResolveProviders {
     static var nuggetLive: StreamResolveProviders {
         var providers = StreamResolveProviders.live
         providers.poTokenProvider = { videoId in
-            let streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            var streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            if streamAuth.dataSyncId == nil && streamAuth.visitorData == nil {
+                try? await InnerTubeClient.streamShared.ensureVisitorData()
+                streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            }
             let fallbackAuth = await InnerTubeClient.nuggetShared.currentAuth()
             let dataSyncId = streamAuth.dataSyncId?
                 .split(separator: "|")
                 .first
                 .map(String.init)
                 .flatMap { $0.isEmpty ? nil : $0 }
-            let sessionBinding = dataSyncId
-                ?? streamAuth.visitorData
-                ?? fallbackAuth.visitorData
-                ?? PlaybackManager.sessionId
+            let (sessionBinding, bindingSource): (String, String) = {
+                if let dataSyncId { return (dataSyncId, "dataSyncId") }
+                if let vd = streamAuth.visitorData { return (vd, "streamVisitorData") }
+                if let vd = fallbackAuth.visitorData { return (vd, "fallbackVisitorData") }
+                return (PlaybackManager.sessionId, "sessionId")
+            }()
+            SwiftyTubeLog.info("PoToken binding source=\(bindingSource) for \(videoId)")
             do {
                 return try await PoTokenGenerator.shared.generate(
                     videoId: videoId,
