@@ -9,6 +9,18 @@ import Foundation
 
 /// URLRequests from config + client + auth. No app singletons.
 enum RequestBuilder: Sendable {
+    private static func effectiveService(
+        config: SwiftyTubeConfig,
+        endpoint: String,
+        client: YouTubeClient
+    ) -> YouTubeService {
+        guard endpoint == "player" else { return config.service }
+        if client.clientName == "WEB_REMIX" || client.useMusicPlayerEndpoint {
+            return .music
+        }
+        return .youtube
+    }
+
     static func buildRequest(
         config: SwiftyTubeConfig,
         endpoint: String,
@@ -16,16 +28,17 @@ enum RequestBuilder: Sendable {
         client: YouTubeClient,
         auth: AuthState
     ) -> URLRequest {
-        let url = config.service.baseURL.appendingPathComponent(endpoint)
+        let service = effectiveService(config: config, endpoint: endpoint, client: client)
+        let url = service.baseURL.appendingPathComponent(endpoint)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("1", forHTTPHeaderField: "X-Goog-Api-Format-Version")
         request.setValue("\(client.clientId)", forHTTPHeaderField: "X-YouTube-Client-Name")
         request.setValue(client.clientVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
-        request.setValue(config.service.origin, forHTTPHeaderField: "Origin")
-        request.setValue(config.service.origin, forHTTPHeaderField: "X-Origin")
-        request.setValue(config.service.origin + "/", forHTTPHeaderField: "Referer")
+        request.setValue(service.origin, forHTTPHeaderField: "Origin")
+        request.setValue(service.origin, forHTTPHeaderField: "X-Origin")
+        request.setValue(service.origin + "/", forHTTPHeaderField: "Referer")
         request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(config.acceptLanguage, forHTTPHeaderField: "Accept-Language")
 
@@ -45,7 +58,7 @@ enum RequestBuilder: Sendable {
             }
             if let sapisid = auth.sapisid {
                 request.setValue(
-                    SAPISIDAuth.authorizationHeader(sapisid: sapisid, origin: config.service.origin),
+                    SAPISIDAuth.authorizationHeader(sapisid: sapisid, origin: service.origin),
                     forHTTPHeaderField: "Authorization"
                 )
             }
