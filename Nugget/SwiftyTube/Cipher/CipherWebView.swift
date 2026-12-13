@@ -173,6 +173,37 @@ public final class CipherWebView: NSObject {
         }
     }
 
+    public func resolveURL(_ url: String) async throws -> String {
+        var resolvedURL = url
+        if let nValue = extractNParam(from: resolvedURL) {
+            if let transformed = try? await evaluateJS(
+                "transformN(\(escapeJs(nValue)))"
+            ), !transformed.isEmpty, transformed != nValue {
+                let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
+                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                    let range = NSRange(resolvedURL.startIndex..., in: resolvedURL)
+                    resolvedURL = regex.stringByReplacingMatches(
+                        in: resolvedURL,
+                        range: range,
+                        withTemplate: "n=\(transformed)"
+                    )
+                }
+            } else {
+                let pattern = "&?n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
+                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                    let range = NSRange(resolvedURL.startIndex..., in: resolvedURL)
+                    resolvedURL = regex.stringByReplacingMatches(
+                        in: resolvedURL,
+                        range: range,
+                        withTemplate: ""
+                    ).replacingOccurrences(of: "?&", with: "?")
+                        .replacingOccurrences(of: "\\?$", with: "", options: .regularExpression)
+                }
+            }
+        }
+        return resolvedURL
+    }
+
     public func resolveCipherURL(cipherText: String) async throws -> String {
         let params = parseQueryString(cipherText)
         guard let urlParam = params["url"] else {
