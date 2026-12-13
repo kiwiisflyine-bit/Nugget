@@ -1219,6 +1219,9 @@ extension PlayerController {
 
         np.duration = props.dur
         np.currentTime = props.pos
+        if props.pos >= 0.5, let videoId = currentVideoId {
+            NowPlaying.shared.markPlaybackSucceeded(videoId: videoId)
+        }
 
         let now = Date()
         let stateChanged = lastPublishedPlaybackState != playbackState
