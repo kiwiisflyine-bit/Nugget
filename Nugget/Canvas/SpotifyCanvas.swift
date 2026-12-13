@@ -15,6 +15,13 @@ struct CanvasClip: Equatable {
     let album: String?
 }
 
+/// Distinguishes a genuine "no canvas" from transient auth/network/API failures.
+enum CanvasLookupResult: Equatable {
+    case found(CanvasClip)
+    case notFound
+    case transientFailure
+}
+
 /// Endpoints, user agents and persisted-query hashes for the canvas route.
 enum CanvasEndpoints {
     static let restSearch = "https://api.spotify.com/v1/search"
@@ -53,7 +60,7 @@ enum CanvasText {
     /// Splits a multi-artist credit on common separators.
     static func splitArtists(_ s: String) -> [String] {
         s.components(separatedBy: CharacterSet(charactersIn: ",&•·|"))
-            .map { normalized($0) }
+            .map { normalized(\$0) }
             .filter { !$0.isEmpty }
     }
 
@@ -85,12 +92,19 @@ enum SpotifyCanvas {
         let album: String?
     }
 
-    /// The canvas for a track, or nil when there is none. Never throws.
-    static func search(title: String, artist: String, album: String?) async -> CanvasClip? {
-        guard let token = await CanvasSpotifyToken.shared.accessToken() else { return nil }
+    private struct SearchOutcome {
+        let hits: [TrackHit]
+        let hadTransientFailure: Bool
+    }
+
+    /// Searches for a track's canvas while distinguishing genuine misses from transient errors.
+    static func searchOutcome(title: String, artist: String, album: String?) async -> CanvasLookupResult {
+        guard let token = await CanvasSpotifyToken.shared.accessToken(), !token.isEmpty else {
+            return .transientFailure
+        }
 
         let cleanedTitle = CanvasText.cleanedTrack(title)
-        let candidates = await candidateTracks(
+        let outcome = await candidateTracks(
             title: title,
             cleanedTitle: cleanedTitle,
             artist: artist,
@@ -98,12 +112,31 @@ enum SpotifyCanvas {
             token: token
         )
 
-        for hit in candidates {
-            if let url = await fetchCanvasUrl(trackUri: hit.uri, token: token) {
-                return CanvasClip(url: url, title: hit.title, artist: hit.artist, album: hit.album)
+        var sawTransientFailure = outcome.hadTransientFailure
+
+        for hit in outcome.hits {
+            switch await fetchCanvasUrl(trackUri: hit.uri, token: token) {
+            case let .found(url):
+                return .found(CanvasClip(url: url, title: hit.title, artist: hit.artist, album: hit.album))
+            case .transientFailure:
+                sawTransientFailure = true
+            case .notFound:
+                continue
             }
         }
 
+        if outcome.hits.isEmpty && sawTransientFailure {
+            return .transientFailure
+        }
+
+        return sawTransientFailure ? .transientFailure : .notFound
+    }
+
+    /// The canvas for a track, or nil when there is none or a transient error occurs. Never throws.
+    static func search(title: String, artist: String, album: String?) async -> CanvasClip? {
+        if case let .found(clip) = await searchOutcome(title: title, artist: artist, album: album) {
+            return clip
+        }
         return nil
     }
 
@@ -113,9 +146,10 @@ enum SpotifyCanvas {
         artist: String,
         album: String?,
         token: String
-    ) async -> [TrackHit] {
+    ) async -> SearchOutcome {
         var results: [TrackHit] = []
         var seenURIs = Set<String>()
+        var sawTransientFailure = false
 
         func appendHits(_ hits: [TrackHit]) {
             for hit in hits where seenURIs.insert(hit.uri).inserted {
@@ -134,16 +168,48 @@ enum SpotifyCanvas {
             .joined(separator: " ")
 
         if !primaryTerm.isEmpty {
-            appendHits(await searchHitsViaPathfinder(term: primaryTerm, fallbackTitle: cleanedTitle, fallbackArtist: artist, album: album, token: token))
+            let pfPrimary = await searchHitsViaPathfinder(
+                term: primaryTerm,
+                fallbackTitle: cleanedTitle,
+                fallbackArtist: artist,
+                album: album,
+                token: token
+            )
+            sawTransientFailure = sawTransientFailure || pfPrimary.transientFailure
+            appendHits(pfPrimary.hits)
+
             if results.isEmpty {
-                appendHits(await searchHitsViaRest(term: primaryTerm, wantTitle: cleanedTitle, wantArtist: artist, token: token))
+                let restPrimary = await searchHitsViaRest(
+                    term: primaryTerm,
+                    wantTitle: cleanedTitle,
+                    wantArtist: artist,
+                    token: token
+                )
+                sawTransientFailure = sawTransientFailure || restPrimary.transientFailure
+                appendHits(restPrimary.hits)
             }
         }
 
         if results.isEmpty, !fallbackTerm.isEmpty, fallbackTerm != primaryTerm {
-            appendHits(await searchHitsViaPathfinder(term: fallbackTerm, fallbackTitle: cleanedTitle, fallbackArtist: artist, album: album, token: token))
+            let pfFallback = await searchHitsViaPathfinder(
+                term: fallbackTerm,
+                fallbackTitle: cleanedTitle,
+                fallbackArtist: artist,
+                album: album,
+                token: token
+            )
+            sawTransientFailure = sawTransientFailure || pfFallback.transientFailure
+            appendHits(pfFallback.hits)
+
             if results.isEmpty {
-                appendHits(await searchHitsViaRest(term: fallbackTerm, wantTitle: cleanedTitle, wantArtist: artist, token: token))
+                let restFallback = await searchHitsViaRest(
+                    term: fallbackTerm,
+                    wantTitle: cleanedTitle,
+                    wantArtist: artist,
+                    token: token
+                )
+                sawTransientFailure = sawTransientFailure || restFallback.transientFailure
+                appendHits(restFallback.hits)
             }
         }
 
@@ -152,10 +218,20 @@ enum SpotifyCanvas {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
                 .joined(separator: " ")
-            appendHits(await searchHitsViaRest(term: rawTerm, wantTitle: title, wantArtist: artist, token: token))
+            let restRaw = await searchHitsViaRest(
+                term: rawTerm,
+                wantTitle: title,
+                wantArtist: artist,
+                token: token
+            )
+            sawTransientFailure = sawTransientFailure || restRaw.transientFailure
+            appendHits(restRaw.hits)
         }
 
-        return Array(results.prefix(4))
+        return SearchOutcome(
+            hits: Array(results.prefix(4)),
+            hadTransientFailure: sawTransientFailure
+        )
     }
 
     // MARK: - Track search
@@ -166,8 +242,10 @@ enum SpotifyCanvas {
         fallbackArtist: String,
         album: String?,
         token: String
-    ) async -> [TrackHit] {
-        guard let clientToken = await CanvasSpotifyToken.shared.clientToken() else { return [] }
+    ) async -> (hits: [TrackHit], transientFailure: Bool) {
+        guard let clientToken = await CanvasSpotifyToken.shared.clientToken() else {
+            return ([], true)
+        }
         let variables = """
             {"searchTerm":"\(jsonEscape(term))","offset":0,"limit":10,\
             "numberOfTopResults":5,"includeAudiobooks":false,"includePreReleases":false}
@@ -178,16 +256,18 @@ enum SpotifyCanvas {
             URLQueryItem(name: "variables", value: variables),
             URLQueryItem(name: "extensions", value: #"{"persistedQuery":{"version":1,"sha256Hash":"\#(CanvasEndpoints.searchQueryHash)"}}"#)
         ]
-        guard let url = components.url else { return [] }
+        guard let url = components.url else { return ([], true) }
         let headers = [
             "Authorization": "Bearer \(token)", "Client-Token": clientToken,
             "App-platform": "WebPlayer", "Accept": "application/json",
             "User-Agent": CanvasEndpoints.webUserAgent
         ]
-        guard let body = await get(url: url, headers: headers),
-              let first = (body["data"] as? [String: Any])?["searchV2"] as? [String: Any],
+        guard let body = await get(url: url, headers: headers) else {
+            return ([], true)
+        }
+        guard let first = (body["data"] as? [String: Any])?["searchV2"] as? [String: Any],
               let tracks = (first["tracksV2"] as? [String: Any])?["items"] as? [[String: Any]]
-        else { return [] }
+        else { return ([], false) }
 
         var hits: [TrackHit] = []
         for entry in tracks.prefix(5) {
@@ -206,7 +286,7 @@ enum SpotifyCanvas {
 
             hits.append(TrackHit(uri: uri, title: trackName, artist: artistText, album: albumName))
         }
-        return hits
+        return (hits, false)
     }
 
     private static func searchHitsViaRest(
@@ -214,7 +294,7 @@ enum SpotifyCanvas {
         wantTitle: String,
         wantArtist: String,
         token: String
-    ) async -> [TrackHit] {
+    ) async -> (hits: [TrackHit], transientFailure: Bool) {
         var components = URLComponents(string: CanvasEndpoints.restSearch)!
         components.queryItems = [
             URLQueryItem(name: "q", value: term),
@@ -222,9 +302,12 @@ enum SpotifyCanvas {
             URLQueryItem(name: "limit", value: "10")
         ]
         guard let url = components.url,
-              let body = await get(url: url, headers: await authHeaders(token: token)),
-              let items = (body["tracks"] as? [String: Any])?["items"] as? [[String: Any]]
-        else { return [] }
+              let body = await get(url: url, headers: await authHeaders(token: token))
+        else { return ([], true) }
+
+        guard let items = (body["tracks"] as? [String: Any])?["items"] as? [[String: Any]] else {
+            return ([], false)
+        }
 
         var strictMatches: [TrackHit] = []
         var looseMatches: [TrackHit] = []
@@ -245,7 +328,7 @@ enum SpotifyCanvas {
             }
         }
 
-        return strictMatches.isEmpty ? looseMatches : strictMatches
+        return (strictMatches.isEmpty ? looseMatches : strictMatches, false)
     }
 
     static func sessionCheck(token: String, clientToken: String?) async -> Bool {
@@ -273,7 +356,7 @@ enum SpotifyCanvas {
     static func isMatch(gotName: String, gotArtists: [String], wantName: String, wantArtist: String) -> Bool {
         guard CanvasText.normalized(gotName) == CanvasText.normalized(wantName) else { return false }
         let wanted = CanvasText.splitArtists(wantArtist)
-        let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
+        let credited = gotArtists.map { CanvasText.normalized(\$0) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty, !credited.isEmpty else { return false }
         return wanted.allSatisfy { want in credited.contains(want) }
     }
@@ -286,7 +369,7 @@ enum SpotifyCanvas {
         else { return false }
 
         let wanted = CanvasText.splitArtists(wantArtist)
-        let credited = gotArtists.map { CanvasText.normalized($0) }.filter { !$0.isEmpty }
+        let credited = gotArtists.map { CanvasText.normalized(\$0) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty, !credited.isEmpty else { return false }
         return wanted.contains { want in
             credited.contains { cred in cred.contains(want) || want.contains(cred) }
@@ -358,21 +441,29 @@ enum SpotifyCanvas {
 
     // MARK: - Canvas fetch
 
-    private static func fetchCanvasUrl(trackUri: String, token: String) async -> URL? {
+    private enum FetchURLResult {
+        case found(URL)
+        case notFound
+        case transientFailure
+    }
+
+    private static func fetchCanvasUrl(trackUri: String, token: String) async -> FetchURLResult {
         let hash = await CanvasQueryHashes.shared.hash(fallback: CanvasEndpoints.knownCanvasHash)
         let answer = parseCanvasAnswer(await postCanvasQuery(trackUri: trackUri, token: token, hash: hash))
         switch answer {
         case let .found(url):
-            return url
+            return .found(url)
         case .noCanvas:
             return await fetchViaCanvaz(trackUri: trackUri, token: token)
         case let .failed(staleHash):
             if staleHash {
                 let freshHash = await CanvasQueryHashes.shared.hash(fallback: CanvasEndpoints.knownCanvasHash, forceRefresh: true)
                 let retry = await postCanvasQuery(trackUri: trackUri, token: token, hash: freshHash)
-                if case let .found(url) = parseCanvasAnswer(retry) { return url }
+                if case let .found(url) = parseCanvasAnswer(retry) { return .found(url) }
             }
-            return await fetchViaCanvaz(trackUri: trackUri, token: token)
+            let fallback = await fetchViaCanvaz(trackUri: trackUri, token: token)
+            if case .found = fallback { return fallback }
+            return .transientFailure
         }
     }
 
@@ -425,10 +516,10 @@ enum SpotifyCanvas {
     // MARK: - canvaz-cache protobuf fallback
 
     /// `CanvasRequest { repeated Track tracks = 1; Track { string track_uri = 1; } }`
-    private static func fetchViaCanvaz(trackUri: String, token: String) async -> URL? {
-        let track = CanvasProtobuf.encode { $0.writeString(field: 1, value: trackUri) }
-        let body = CanvasProtobuf.encode { $0.writeBytes(field: 1, value: track) }
-        guard let url = URL(string: CanvasEndpoints.canvazCache) else { return nil }
+    private static func fetchViaCanvaz(trackUri: String, token: String) async -> FetchURLResult {
+        let track = CanvasProtobuf.encode { \$0.writeString(field: 1, value: trackUri) }
+        let body = CanvasProtobuf.encode { \$0.writeBytes(field: 1, value: track) }
+        guard let url = URL(string: CanvasEndpoints.canvazCache) else { return .transientFailure }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -438,17 +529,20 @@ enum SpotifyCanvas {
         request.setValue(CanvasEndpoints.appUserAgent, forHTTPHeaderField: "User-Agent")
         for (name, value) in await authHeaders(token: token) { request.setValue(value, forHTTPHeaderField: name) }
         guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200
-        else { return nil }
+              let http = response as? HTTPURLResponse
+        else { return .transientFailure }
+        guard http.statusCode == 200 else {
+            return (http.statusCode == 404 || http.statusCode == 204) ? .notFound : .transientFailure
+        }
         let hits = CanvasProtobuf.decodeCanvases(data)
-        if let own = hits.first(where: { $0.trackUri == trackUri }) ?? hits.first, let url = own.url {
-            return url
+        if let own = hits.first(where: { \$0.trackUri == trackUri }) ?? hits.first, let url = own.url {
+            return .found(url)
         }
         guard let text = String(data: data, encoding: .isoLatin1),
               let match = text.range(of: #"https://[^"'\s]+\.cnvs\.mp4"#, options: .regularExpression),
               let url = URL(string: String(text[match]))
-        else { return nil }
-        return url
+        else { return .notFound }
+        return .found(url)
     }
 
     // MARK: - HTTP helpers
@@ -696,7 +790,7 @@ enum CanvasProtobuf {
         }
 
         mutating func readString() -> String? {
-            readBytes().flatMap { String(data: $0, encoding: .utf8) }
+            readBytes().flatMap { String(data: \$0, encoding: .utf8) }
         }
 
         mutating func skipField(tag: UInt64) {
