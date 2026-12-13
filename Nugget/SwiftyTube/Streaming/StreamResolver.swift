@@ -48,6 +48,8 @@ public struct StreamResolveProviders: Sendable {
     public var signatureTimestamp: (@Sendable () async -> Int?)?
     /// (cipherText, playerJs) → URL.
     public var cipherURL: (@Sendable (String, String) async throws -> String)?
+    /// Applies player.js n-parameter transformations to direct URLs.
+    public var urlTransform: (@Sendable (String) async throws -> String)?
     /// Fetches player.js content for cipher resolution.
     public var playerJs: (@Sendable () async throws -> String)?
     /// Called when a stream URL gets HTTP 403 during validation.
@@ -60,6 +62,7 @@ public struct StreamResolveProviders: Sendable {
     public init(
         signatureTimestamp: (@Sendable () async -> Int?)? = nil,
         cipherURL: (@Sendable (String, String) async throws -> String)? = nil,
+        urlTransform: (@Sendable (String) async throws -> String)? = nil,
         playerJs: (@Sendable () async throws -> String)? = nil,
         onStreamRejection: (@Sendable () async -> Void)? = nil,
         poTokenProvider: (@Sendable (String) async -> PoTokenResult?)? = nil,
@@ -67,6 +70,7 @@ public struct StreamResolveProviders: Sendable {
     ) {
         self.signatureTimestamp = signatureTimestamp
         self.cipherURL = cipherURL
+        self.urlTransform = urlTransform
         self.playerJs = playerJs
         self.onStreamRejection = onStreamRejection
         self.poTokenProvider = poTokenProvider
@@ -204,10 +208,16 @@ public enum StreamResolver: Sendable {
 
         for candidate in candidates {
             if let url = candidate.url, !url.isEmpty {
-                chosenFormat = candidate
-                resolvedStreamUrl = url
-                SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
-                break
+                do {
+                    let transformedURL = try await providers.urlTransform?(url) ?? url
+                    chosenFormat = candidate
+                    resolvedStreamUrl = transformedURL
+                    SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(transformedURL.prefix(120))...")
+                    break
+                } catch {
+                    lastResolveError = error
+                    SwiftyTubeLog.notice("Direct URL transformation failed for itag=\(candidate.itag ?? 0): \(error). Trying next candidate.")
+                }
             } else if let cipherText = candidate.signatureCipher ?? candidate.cipher {
                 SwiftyTubeLog.debug("Format itag=\(candidate.itag ?? 0) requires cipher deobfuscation")
                 guard let cipherURL = providers.cipherURL, let playerJs = providers.playerJs else {
