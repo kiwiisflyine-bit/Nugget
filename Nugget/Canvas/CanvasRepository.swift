@@ -2,69 +2,104 @@
 //  CanvasRepository.swift
 //  Nugget
 //
-//  
+//
 //
 
 import Foundation
 import Network
 
-/// Serialised canvas lookups with a small settled-answer cache.
+/// Serialised canvas lookups with short-lived negative caching and no caching of transient failures.
 actor CanvasRepository {
     static let shared = CanvasRepository()
 
     private static let cacheSize = 64
+    private static let negativeCacheTTL: TimeInterval = 10 * 60
 
     private struct Entry {
         let clip: CanvasClip?
         let withAlbum: Bool
+        let cachedAt: Date
+
+        var isExpired: Bool {
+            guard clip == nil else { return false }
+            return Date().timeIntervalSince(cachedAt) >= Self.negativeCacheTTL
+        }
 
         func reusable(nowWithAlbum: Bool) -> Bool {
-            clip != nil || withAlbum || !nowWithAlbum
+            guard !isExpired else { return false }
+            return clip != nil || withAlbum || !nowWithAlbum
         }
     }
 
     private var cache: [String: Entry] = [:]
     private var keyOrder: [String] = []
-    private var inFlight: [String: Task<CanvasClip?, Never>] = [:]
+    private var inFlight: [String: Task<CanvasLookupResult, Never>] = [:]
 
     /// The canvas for the playing track, or nil. Never throws.
-    func canvasFor(videoId: String, title: String, artist: String, album: String?) async -> CanvasClip? {
+    func canvasFor(
+        videoId: String,
+        title: String,
+        artist: String,
+        album: String?,
+        forceRefresh: Bool = false
+    ) async -> CanvasClip? {
         let cleanTitle = CanvasText.cleanedTrack(title)
         let cleanArtist = CanvasText.cleanedTrack(artist)
         guard !cleanTitle.isEmpty, !cleanArtist.isEmpty else { return nil }
         guard await CanvasConnectivity.shared.allowsLookup() else { return cachedClip(videoId: videoId) }
 
         let key = cacheKey(videoId: videoId)
-        if let entry = cache[key], entry.reusable(nowWithAlbum: album != nil) {
+        if !forceRefresh, let entry = cache[key], entry.reusable(nowWithAlbum: album != nil) {
             return entry.clip
         }
-        let lookup: Task<CanvasClip?, Never>
+        if forceRefresh {
+            cache.removeValue(forKey: key)
+            keyOrder.removeAll { $0 == key }
+        }
+
+        let lookup: Task<CanvasLookupResult, Never>
         if let existing = inFlight[key] {
             lookup = existing
         } else {
             lookup = Task {
-                await SpotifyCanvas.search(title: cleanTitle, artist: cleanArtist, album: album)
+                await SpotifyCanvas.searchOutcome(title: cleanTitle, artist: cleanArtist, album: album)
             }
             inFlight[key] = lookup
         }
-        let clip = await lookup.value
+
+        let result = await lookup.value
         inFlight[key] = nil
-        let accepted: Bool = {
-            guard let clip else { return false }
-            return SpotifyCanvas.isMatch(
+
+        switch result {
+        case .transientFailure:
+            // Do not cache transient failures; return any still-valid cached clip if present.
+            return cachedClip(videoId: videoId)
+        case .notFound:
+            store(key: key, entry: Entry(clip: nil, withAlbum: album != nil, cachedAt: Date()))
+            return nil
+        case let .found(clip):
+            let accepted = SpotifyCanvas.isMatch(
                 gotName: clip.title,
                 gotArtists: CanvasText.splitArtists(clip.artist),
                 wantName: cleanTitle,
                 wantArtist: cleanArtist
             )
-        }()
-        let settled = accepted ? clip : nil
-        store(key: key, entry: Entry(clip: settled, withAlbum: album != nil))
-        return settled
+            let settled = accepted ? clip : nil
+            store(key: key, entry: Entry(clip: settled, withAlbum: album != nil, cachedAt: Date()))
+            return settled
+        }
     }
 
     func cachedClip(videoId: String) -> CanvasClip? {
-        clip(forKey: cacheKey(videoId: videoId))
+        let key = cacheKey(videoId: videoId)
+        guard let entry = cache[key], !entry.isExpired else { return nil }
+        return entry.clip
+    }
+
+    func invalidate(videoId: String) {
+        let key = cacheKey(videoId: videoId)
+        cache.removeValue(forKey: key)
+        keyOrder.removeAll { $0 == key }
     }
 
     func clear() {
@@ -84,10 +119,6 @@ actor CanvasRepository {
             keyOrder.removeFirst()
             cache.removeValue(forKey: eldest)
         }
-    }
-
-    private func clip(forKey key: String) -> CanvasClip? {
-        cache[key]?.clip
     }
 }
 
