@@ -62,10 +62,26 @@ extension StreamResolveProviders {
     static var nuggetLive: StreamResolveProviders {
         var providers = StreamResolveProviders.live
         providers.poTokenProvider = { videoId in
-            try? await PoTokenGenerator.shared.generate(
-                videoId: videoId,
-                sessionId: PlaybackManager.sessionId
-            )
+            let streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            let fallbackAuth = await InnerTubeClient.nuggetShared.currentAuth()
+            let dataSyncId = streamAuth.dataSyncId?
+                .split(separator: "|")
+                .first
+                .map(String.init)
+                .flatMap { $0.isEmpty ? nil : $0 }
+            let sessionBinding = dataSyncId
+                ?? streamAuth.visitorData
+                ?? fallbackAuth.visitorData
+                ?? PlaybackManager.sessionId
+            do {
+                return try await PoTokenGenerator.shared.generate(
+                    videoId: videoId,
+                    sessionId: sessionBinding
+                )
+            } catch {
+                SwiftyTubeLog.error("PoToken generation failed for \(videoId): \(error.localizedDescription)")
+                return nil
+            }
         }
         providers.resolvedFormatHandler = { info in
             _ = try? await DatabaseService.shared.insertOrReplace(FormatEntity(
