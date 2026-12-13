@@ -139,6 +139,7 @@ enum Log {
                 logger.debug("\(message, privacy: .private)")
             case .info:
                 logger.info("\(message, privacy: .private)")
+                FileLog.shared.append("SwiftyTube", "INFO", message)
             case .notice:
                 logger.notice("\(message, privacy: .public)")
                 FileLog.shared.append("SwiftyTube", "NOTICE", message)
