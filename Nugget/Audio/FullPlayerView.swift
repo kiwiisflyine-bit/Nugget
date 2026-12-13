@@ -7,6 +7,7 @@ import SwiftUI
 import UIKit
 
 struct FullPlayerView: View {
+    @Binding var isCanvasMode: Bool
     let onCollapse: () -> Void
 
     @Environment(SettingsStore.self) private var settings
@@ -22,7 +23,6 @@ struct FullPlayerView: View {
     @State private var collapseOffset: CGFloat = 0
     @State private var queuePullOffset: CGFloat = 0
     @State private var subviewDismissOffset: CGFloat = 0
-    @State private var isCanvasMode = false
     @State private var hasActiveCanvasVideo = false
     @ObservedObject private var likeStore = LikeStore.shared
 
@@ -128,13 +128,13 @@ struct FullPlayerView: View {
         guard !isAudioBadgeHiddenByUser else { return nil }
 
         guard let badge = effectiveAudioBadge?.uppercased(),
-              !badge.isEmpty else {
-            return isCurrentSongDownloaded ? "SAVED" : nil
+              badge == "256AAC" else {
+            return nil
         }
 
         return isCurrentSongDownloaded
-            ? "\(badge) | Saved"
-            : badge
+            ? "Premium | Saved"
+            : "Premium"
     }
 
     private var activeColorScheme: ColorScheme {
