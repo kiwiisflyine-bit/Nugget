@@ -139,10 +139,9 @@ public enum StreamFallback: Sendable {
         }
         defer { poTokenTask?.cancel() }
 
-        func poTokenOptions() async -> (poToken: String?, streamingDataPoToken: String?) {
-            guard let poTokenTask else { return (nil, nil) }
-            let resolved = await poTokenTask.value
-            return (resolved?.playerRequestPoToken, resolved?.streamingDataPoToken)
+        func poTokenOptions() async -> PoTokenResult? {
+            guard let poTokenTask else { return nil }
+            return await poTokenTask.value
         }
 
         let seek256AAC = !request.options.forDownload && request.options.audioQuality == .aac256
@@ -153,12 +152,15 @@ public enum StreamFallback: Sendable {
 
         for entry in request.chain {
             var options = request.options
+            let shouldValidateHere = request.policy.validateStreams && !entry.skipValidation
             if entry.client.useWebPoTokens, poTokenTask != nil {
-                let minted = await poTokenOptions()
-                options.poToken = minted.poToken ?? options.poToken
-                options.streamingDataPoToken = minted.streamingDataPoToken
-                    ?? options.streamingDataPoToken
+                if let minted = await poTokenOptions() {
+                    options.poToken = minted.playerRequestPoToken
+                    options.streamingDataPoToken = minted.streamingDataPoToken
+                    options.alternateStreamingDataPoToken = minted.alternateStreamingPoToken
+                }
             }
+            options.validateCandidates = shouldValidateHere && entry.client.useWebPoTokens
 
             do {
                 let result = try await StreamResolver.resolve(
@@ -169,7 +171,7 @@ public enum StreamFallback: Sendable {
                     providers: providers
                 )
 
-                if request.policy.validateStreams, !entry.skipValidation {
+                if shouldValidateHere && !options.validateCandidates {
                     let valid = await StreamResolver.validateStream(
                         url: result.streamUrl,
                         userAgent: result.userAgent,
