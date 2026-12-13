@@ -414,11 +414,11 @@ public enum StreamResolver: Sendable {
 
         var potCandidates: [(label: String, pot: String?)] = []
         if let primary = options.streamingDataPoToken {
-            potCandidates.append(("session", primary))
+            potCandidates.append(("content", primary))
         }
         if let alternate = options.alternateStreamingDataPoToken,
            alternate != options.streamingDataPoToken {
-            potCandidates.append(("content", alternate))
+            potCandidates.append(("session", alternate))
         }
         if potCandidates.isEmpty {
             potCandidates.append(("none", nil))
