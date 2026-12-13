@@ -160,7 +160,11 @@ public enum StreamFallback: Sendable {
                     options.alternateStreamingDataPoToken = minted.alternateStreamingPoToken
                 }
             }
-            options.validateCandidates = shouldValidateHere && entry.client.useWebPoTokens
+            // Googlevideo Range probes can be rejected even when mpv can load the
+            // signed/PoToken-bound URL successfully. Let PoToken-backed web
+            // candidates reach the player instead of treating the probe as the
+            // source of truth.
+            options.validateCandidates = false
 
             do {
                 let result = try await StreamResolver.resolve(
@@ -171,7 +175,7 @@ public enum StreamFallback: Sendable {
                     providers: providers
                 )
 
-                if shouldValidateHere && !options.validateCandidates {
+                if shouldValidateHere && !entry.client.useWebPoTokens && !options.validateCandidates {
                     let valid = await StreamResolver.validateStream(
                         url: result.streamUrl,
                         userAgent: result.userAgent,
