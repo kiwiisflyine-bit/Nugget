@@ -10,9 +10,12 @@ import Foundation
 public actor BotGuardService {
     public static let shared = BotGuardService()
 
+    public static let defaultUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
     private let apiKey = "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
     private let requestKey = "O43z0dpjhgX20SCx4KAo"
-    private let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
+    private let userAgent = defaultUserAgent
     private let session: URLSession
 
     public init(session: URLSession = .shared) {
