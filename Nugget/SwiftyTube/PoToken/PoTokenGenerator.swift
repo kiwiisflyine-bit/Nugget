@@ -99,21 +99,23 @@ public actor PoTokenGenerator: NSObject {
 
         let sessionIdStr = sessionId ?? "SESSION"
         do {
-            let playerToken = try await generatePoToken(sessionIdStr)
-            let streamingToken = try await generatePoToken(videoId)
+            let sessionToken = try await generatePoToken(sessionIdStr)
+            let contentToken = try await generatePoToken(videoId)
             return PoTokenResult(
-                playerRequestPoToken: playerToken,
-                streamingDataPoToken: streamingToken
+                playerRequestPoToken: sessionToken,
+                streamingDataPoToken: sessionToken,
+                alternateStreamingPoToken: contentToken
             )
         } catch {
             SwiftyTubeLog.error("Token generation failed (\(error.localizedDescription)), re-creating minter...")
             minterReady = false
             try await ensureMinter()
-            let playerToken = try await generatePoToken(sessionIdStr)
-            let streamingToken = try await generatePoToken(videoId)
+            let sessionToken = try await generatePoToken(sessionIdStr)
+            let contentToken = try await generatePoToken(videoId)
             return PoTokenResult(
-                playerRequestPoToken: playerToken,
-                streamingDataPoToken: streamingToken
+                playerRequestPoToken: sessionToken,
+                streamingDataPoToken: sessionToken,
+                alternateStreamingPoToken: contentToken
             )
         }
     }
