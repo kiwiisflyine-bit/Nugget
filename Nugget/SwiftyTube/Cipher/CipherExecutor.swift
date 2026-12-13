@@ -36,11 +36,7 @@ public actor CipherExecutor {
         return try await view.resolveCipherURL(cipherText: cipherText)
     }
 
-    public func transformURL(_ url: String) async throws -> String {
-        guard let components = URLComponents(string: url),
-              components.queryItems?.contains(where: { $0.name == "n" }) == true else {
-            return url
-        }
+    public func transformN(url: String) async throws -> String {
         let view: CipherWebView
         if let customWebView {
             view = customWebView
@@ -48,7 +44,7 @@ public actor CipherExecutor {
             view = await CipherWebView.shared
         }
         try await view.load()
-        return try await view.resolveURL(url)
+        return await view.transformN(in: url)
     }
 
     public func getSignatureTimestamp() async throws -> Int {
@@ -68,8 +64,8 @@ public extension StreamResolveProviders {
                     playerHash: nil
                 )
             },
-            urlTransform: { url in
-                try await CipherExecutor.shared.transformURL(url)
+            transformN: { url in
+                try await CipherExecutor.shared.transformN(url: url)
             },
             playerJs: { try await PlayerJsFetcher.shared.getPlayerJs() },
             onStreamRejection: { await PlayerConfigStore.shared.notifyStreamRejection() }
