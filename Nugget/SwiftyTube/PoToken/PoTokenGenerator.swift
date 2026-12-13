@@ -317,7 +317,11 @@ public actor PoTokenGenerator: NSObject {
         let bytes = u8string
             .split(separator: ",")
             .compactMap { UInt8($0.trimmingCharacters(in: .whitespaces)) }
-        return bytes.isEmpty ? u8string : Data(bytes).base64EncodedString()
+        guard !bytes.isEmpty else { return u8string }
+        return Data(bytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
     }
 }
 
