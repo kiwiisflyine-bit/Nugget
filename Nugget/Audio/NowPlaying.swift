@@ -729,6 +729,7 @@ final class NowPlaying {
         }
 
         recentFailures[videoId] = activeWindow + [now]
+        let expectedToken = currentLoadToken
         isPlaying = false
         currentTime = 0
         Log.nowPlaying.notice("Stream failed mid-play, re-resolving \(videoId)")
@@ -737,20 +738,28 @@ final class NowPlaying {
             await PlayerConfigStore.shared.notifyStreamRejection()
             await StreamCache.shared.remove(videoId: videoId)
 
+            let tokenMatches = await MainActor.run { self.currentLoadToken == expectedToken }
+            guard tokenMatches else { return }
+
             do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
+                try await PlaybackManager.shared.resolveAndPlay(
+                    videoId: videoId,
+                    loadToken: expectedToken
+                )
                 _ = await MainActor.run {
                     self.recentFailures.removeValue(forKey: videoId)
                 }
             } catch {
+                if Task.isCancelled || error is CancellationError { return }
+                let stillCurrent = await MainActor.run {
+                    self.currentLoadToken == expectedToken && self.videoId == videoId
+                }
+                guard stillCurrent else { return }
                 Log.nowPlaying.error("Mid-play recovery failed: \(error)")
                 PlayerController.shared.endTransitionBackgroundTask()
-
-                if self.videoId == videoId {
-                    isPlaying = false
-                    currentTime = 0
-                    PlayerController.shared.setPaused(true)
-                }
+                isPlaying = false
+                currentTime = 0
+                PlayerController.shared.setPaused(true)
             }
         }
     }
