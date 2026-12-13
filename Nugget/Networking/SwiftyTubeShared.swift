@@ -63,6 +63,10 @@ extension StreamResolveProviders {
         var providers = StreamResolveProviders.live
         providers.poTokenProvider = { videoId in
             var streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            if !streamAuth.cookies.isEmpty && streamAuth.dataSyncId == nil {
+                await InnerTubeClient.streamShared.ensureDataSyncId()
+                streamAuth = await InnerTubeClient.streamShared.currentAuth()
+            }
             if streamAuth.dataSyncId == nil && streamAuth.visitorData == nil {
                 try? await InnerTubeClient.streamShared.ensureVisitorData()
                 streamAuth = await InnerTubeClient.streamShared.currentAuth()
