@@ -66,6 +66,7 @@ public actor PoTokenGenerator: NSObject {
 
             let webView = WKWebView(frame: .zero, configuration: config)
             webView.isHidden = true
+            webView.customUserAgent = BotGuardService.defaultUserAgent
             webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
             return webView
         }
@@ -87,8 +88,14 @@ public actor PoTokenGenerator: NSObject {
     }
 
     public func generate(videoId: String, sessionId: String?) async throws -> PoTokenResult {
-        try await ensureWebView()
-        try await ensureMinter()
+        do {
+            try await ensureWebView()
+            try await ensureMinter()
+        } catch {
+            SwiftyTubeLog.error("PoToken minter setup failed: \(error.localizedDescription)")
+            minterReady = false
+            throw error
+        }
 
         let sessionIdStr = sessionId ?? "SESSION"
         do {
@@ -99,7 +106,7 @@ public actor PoTokenGenerator: NSObject {
                 streamingDataPoToken: streamingToken
             )
         } catch {
-            SwiftyTubeLog.error("Token generation failed, re-creating minter...")
+            SwiftyTubeLog.error("Token generation failed (\(error.localizedDescription)), re-creating minter...")
             minterReady = false
             try await ensureMinter()
             let playerToken = try await generatePoToken(sessionIdStr)
