@@ -36,7 +36,7 @@ public enum ClientFallbackChain: Sendable {
     public static var preferred: [FallbackClient] {
         direct + [
             FallbackClient(client: .webRemix, skipValidation: false),
-            FallbackClient(client: .web, skipValidation: true)
+            FallbackClient(client: .web, skipValidation: false)
         ]
     }
 
@@ -47,13 +47,13 @@ public enum ClientFallbackChain: Sendable {
             FallbackClient(client: .webMusic, skipValidation: false),
             FallbackClient(client: .webRemix, skipValidation: false)
         ] + direct + [
-            FallbackClient(client: .web, skipValidation: true)
+            FallbackClient(client: .web, skipValidation: false)
         ]
     }
 
     /// Fallback chain for main-YouTube playback.
     public static var youtube: [FallbackClient] {
-        direct + [FallbackClient(client: .web, skipValidation: true)]
+        direct + [FallbackClient(client: .web, skipValidation: false)]
     }
 
     /// Chain for downloads, supporting both 256AAC and non-256/general formats.
