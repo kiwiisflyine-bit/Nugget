@@ -127,14 +127,13 @@ struct FullPlayerView: View {
     private var seekbarStatusText: String? {
         guard !isAudioBadgeHiddenByUser else { return nil }
 
-        guard let badge = effectiveAudioBadge?.uppercased(),
-              badge == "256AAC" else {
-            return nil
-        }
+        let isPremium = effectiveAudioBadge?.uppercased() == "256AAC"
+        let parts: [String] = [
+            isPremium ? "Premium" : nil,
+            isCurrentSongDownloaded ? "Saved" : nil
+        ].compactMap { $0 }
 
-        return isCurrentSongDownloaded
-            ? "Premium | Saved"
-            : "Premium"
+        return parts.isEmpty ? nil : parts.joined(separator: " | ")
     }
 
     private var activeColorScheme: ColorScheme {
