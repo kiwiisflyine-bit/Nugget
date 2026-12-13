@@ -48,8 +48,8 @@ public struct StreamResolveProviders: Sendable {
     public var signatureTimestamp: (@Sendable () async -> Int?)?
     /// (cipherText, playerJs) → URL.
     public var cipherURL: (@Sendable (String, String) async throws -> String)?
-    /// Applies player.js n-parameter transformations to direct URLs.
-    public var urlTransform: (@Sendable (String) async throws -> String)?
+    /// Transforms the `n` parameter in a direct stream URL.
+    public var transformN: (@Sendable (String) async throws -> String)?
     /// Fetches player.js content for cipher resolution.
     public var playerJs: (@Sendable () async throws -> String)?
     /// Called when a stream URL gets HTTP 403 during validation.
@@ -62,7 +62,7 @@ public struct StreamResolveProviders: Sendable {
     public init(
         signatureTimestamp: (@Sendable () async -> Int?)? = nil,
         cipherURL: (@Sendable (String, String) async throws -> String)? = nil,
-        urlTransform: (@Sendable (String) async throws -> String)? = nil,
+        transformN: (@Sendable (String) async throws -> String)? = nil,
         playerJs: (@Sendable () async throws -> String)? = nil,
         onStreamRejection: (@Sendable () async -> Void)? = nil,
         poTokenProvider: (@Sendable (String) async -> PoTokenResult?)? = nil,
@@ -70,7 +70,7 @@ public struct StreamResolveProviders: Sendable {
     ) {
         self.signatureTimestamp = signatureTimestamp
         self.cipherURL = cipherURL
-        self.urlTransform = urlTransform
+        self.transformN = transformN
         self.playerJs = playerJs
         self.onStreamRejection = onStreamRejection
         self.poTokenProvider = poTokenProvider
@@ -208,16 +208,15 @@ public enum StreamResolver: Sendable {
 
         for candidate in candidates {
             if let url = candidate.url, !url.isEmpty {
-                do {
-                    let transformedURL = try await providers.urlTransform?(url) ?? url
-                    chosenFormat = candidate
-                    resolvedStreamUrl = transformedURL
-                    SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(transformedURL.prefix(120))...")
-                    break
-                } catch {
-                    lastResolveError = error
-                    SwiftyTubeLog.notice("Direct URL transformation failed for itag=\(candidate.itag ?? 0): \(error). Trying next candidate.")
+                chosenFormat = candidate
+                if client.useSignatureTimestamp || client.useWebPoTokens,
+                   let transformN = providers.transformN {
+                    resolvedStreamUrl = (try? await transformN(url)) ?? url
+                } else {
+                    resolvedStreamUrl = url
                 }
+                SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
+                break
             } else if let cipherText = candidate.signatureCipher ?? candidate.cipher {
                 SwiftyTubeLog.debug("Format itag=\(candidate.itag ?? 0) requires cipher deobfuscation")
                 guard let cipherURL = providers.cipherURL, let playerJs = providers.playerJs else {
@@ -360,10 +359,11 @@ public enum StreamResolver: Sendable {
         url.contains("?") ? "\(url)&pot=\(encodeQueryValue(pot))" : "\(url)?pot=\(encodeQueryValue(pot))"
     }
 
-    /// 1 KiB Range GET check using the resolving client's User-Agent.
+    /// 1 KiB Range GET check using the resolving client's User-Agent and Origin.
     public static func validateStream(
         url: String,
         userAgent: String? = nil,
+        clientName: String? = nil,
         session: URLSession = .shared,
         onStreamRejection: (@Sendable () async -> Void)? = nil
     ) async -> Bool {
@@ -379,12 +379,21 @@ public enum StreamResolver: Sendable {
         if let userAgent, !userAgent.isEmpty {
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         }
+        if clientName == "WEB_MUSIC" || clientName == "WEB_REMIX" {
+            request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
+        } else if clientName == "WEB" || clientName == "TVHTML5" || clientName == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" {
+            request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+        }
 
         do {
             let (_, httpResponse) = try await HttpClient.data(for: request, session: session)
             let valid = (200 ... 299).contains(httpResponse.statusCode)
             if !valid {
-                SwiftyTubeLog.debug("Range validation: status=\(httpResponse.statusCode) valid=false")
+                SwiftyTubeLog.notice(
+                    "[\(clientName ?? "?")] Range validation failed: status=\(httpResponse.statusCode)"
+                )
             }
             if httpResponse.statusCode == 403 {
                 await onStreamRejection?()
