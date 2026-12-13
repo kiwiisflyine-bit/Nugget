@@ -54,7 +54,7 @@ public enum CipherHTMLBuilder {
         let urlBuilder = "window._buildSignedUrl=function(url,sp,sig){try{" +
             "var classes=[" + knownClasses.joined(separator: ",") + "];" +
             "for(var i=0;i<classes.length;i++){try{" +
-            "var u=new g[classes[i]](url,true);u.set(\"alr\",\"yes\");" +
+            "var u=new g[classes[i]](url,true);" +
             "if(sig){try{var d;try{d=decodeURIComponent(sig)}catch(e){d=sig};" +
             "u.set(sp,\(urlBuilderSig))}catch(e){}}" +
             "var s;" +
