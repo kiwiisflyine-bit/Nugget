@@ -13,10 +13,11 @@ struct ContentView: View {
     @State private var nowPlaying = NowPlaying.shared
     @State private var selectedTab = SettingsStore.shared.defaultTab
     @State private var isExpanded = false
+    @State private var isCanvasMode = false
     @State private var scrollState = MiniPlayerScrollState()
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: \$selectedTab) {
             Tab("Home", systemImage: "music.note.house.fill", value: 0) {
                 HomeScreenView()
             }
@@ -53,11 +54,14 @@ struct ContentView: View {
             }
             .overlay {
                 if isExpanded {
-                    FullPlayerView(onCollapse: {
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                            isExpanded = false
+                    FullPlayerView(
+                        isCanvasMode: \$isCanvasMode,
+                        onCollapse: {
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                                isExpanded = false
+                            }
                         }
-                    })
+                    )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -66,7 +70,7 @@ struct ContentView: View {
         .onChange(of: selectedTab) { _, newValue in
             AppRouter.shared.selectedTabIndex = newValue
         }
-        .onReceive(AppRouter.shared.$activeRoute) { route in
+        .onReceive(AppRouter.shared.\$activeRoute) { route in
             // A detail page was opened from an overlay: collapse the player so
             // the pushed page is visible underneath.
             if route != nil {
@@ -75,7 +79,7 @@ struct ContentView: View {
                 }
             }
         }
-        .onReceive(AppRouter.shared.$playerExpandToken.dropFirst()) { _ in
+        .onReceive(AppRouter.shared.\$playerExpandToken.dropFirst()) { _ in
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
                 isExpanded = true
             }
