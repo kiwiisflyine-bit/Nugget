@@ -222,9 +222,9 @@ public enum StreamResolver: Sendable {
             if let url = candidate.url, !url.isEmpty {
                 if client.useSignatureTimestamp || client.useWebPoTokens,
                    let transformN = providers.transformN {
-                    baseUrl = (try? await transformN(url)) ?? url
+                    baseUrl = ((try? await transformN(url.decodingHTMLEntities())) ?? url.decodingHTMLEntities())
                 } else {
-                    baseUrl = url
+                    baseUrl = url.decodingHTMLEntities()
                 }
                 if client.useWebPoTokens {
                     SwiftyTubeLog.info(
@@ -240,7 +240,7 @@ public enum StreamResolver: Sendable {
                 }
                 do {
                     let playerJsContent = try await playerJs()
-                    baseUrl = try await cipherURL(cipherText, playerJsContent)
+                    baseUrl = (try await cipherURL(cipherText, playerJsContent)).decodingHTMLEntities()
                     if client.useWebPoTokens {
                         SwiftyTubeLog.info("[\(client.clientName)] Cipher URL resolved itag=\(candidate.itag ?? 0)")
                     }
@@ -295,7 +295,7 @@ public enum StreamResolver: Sendable {
                 DurationCache.set(resolvedVideoId, duration)
             }
             return PlaybackResult(
-                streamUrl: hlsUrl,
+                streamUrl: hlsUrl.decodingHTMLEntities(),
                 itag: 0,
                 mimeType: "application/x-mpegURL",
                 bitrate: 128_000,
@@ -341,10 +341,10 @@ public enum StreamResolver: Sendable {
         let muxedStreamUrl: String? = {
             guard let videoFormat = muxedFormat,
                   let url = videoFormat.url, !url.isEmpty else {
-                return streamingData.hlsManifestUrl
+                return streamingData.hlsManifestUrl?.decodingHTMLEntities()
             }
             guard let pot = winningPoToken, client.useWebPoTokens else {
-                return url
+                return url.decodingHTMLEntities()
             }
             return Self.appendingPoToken(to: url, pot: pot)
         }()
@@ -456,7 +456,10 @@ public enum StreamResolver: Sendable {
     /// Appends the po_token with the right separator (cipher-resolved URLs
     /// don't always carry a query string).
     static func appendingPoToken(to url: String, pot: String) -> String {
-        url.contains("?") ? "\(url)&pot=\(encodeQueryValue(pot))" : "\(url)?pot=\(encodeQueryValue(pot))"
+        let normalizedURL = url.decodingHTMLEntities()
+        return normalizedURL.contains("?")
+            ? "\(normalizedURL)&pot=\(encodeQueryValue(pot))"
+            : "\(normalizedURL)?pot=\(encodeQueryValue(pot))"
     }
 
     /// 1 KiB Range GET check using the resolving client's User-Agent and Origin.
@@ -467,7 +470,7 @@ public enum StreamResolver: Sendable {
         session: URLSession = .shared,
         onStreamRejection: (@Sendable () async -> Void)? = nil
     ) async -> Bool {
-        guard let url = URL(string: url) else {
+        guard let url = URL(string: url.decodingHTMLEntities()) else {
             SwiftyTubeLog.error("Invalid URL for validation")
             return false
         }
