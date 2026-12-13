@@ -29,6 +29,7 @@ public extension InnerTubeClient {
             visitorData: visitorData,
             dataSyncId: dataSyncId
         )
+        didAttemptDataSyncFetch = false
     }
 
     /// Ensures visitorData is set, fetching it via the home tab if needed.
@@ -39,6 +40,50 @@ public extension InnerTubeClient {
         if auth.visitorData != nil { return }
         let homeId = config.service == .music ? "FEmusic_home" : "FEwhat_to_watch"
         _ = try await browse(browseId: homeId, client: client, locale: locale)
+    }
+
+    /// Fetches `DATASYNC_ID` (and `VISITOR_DATA` if absent) from the YouTube Music page config
+    /// once per session when signed in, so PoTokens bind to the authenticated account.
+    func ensureDataSyncId() async {
+        guard !auth.cookies.isEmpty, auth.dataSyncId == nil, !didAttemptDataSyncFetch else { return }
+        didAttemptDataSyncFetch = true
+
+        guard let url = URL(string: "https://music.youtube.com/") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue(YouTubeClient.webUserAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(config.acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        let cookieString = auth.cookies
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: "; ")
+        request.setValue(cookieString, forHTTPHeaderField: "Cookie")
+
+        guard let (data, response) = try? await HttpClient.data(for: request, session: session),
+              (200 ... 299).contains(response.statusCode),
+              let html = String(data: data, encoding: .utf8) else {
+            return
+        }
+
+        if let dataSyncId = Self.extractConfigString(key: "DATASYNC_ID", in: html), !dataSyncId.isEmpty {
+            auth.dataSyncId = dataSyncId
+            SwiftyTubeLog.info("Fetched DATASYNC_ID for signed-in stream session")
+        }
+        if auth.visitorData == nil,
+           let visitorData = Self.extractConfigString(key: "VISITOR_DATA", in: html),
+           !visitorData.isEmpty {
+            auth.visitorData = visitorData
+        }
+    }
+
+    private static func extractConfigString(key: String, in html: String) -> String? {
+        let pattern = #""\#(key)"\s*:\s*"([^"]+)""#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let range = NSRange(html.startIndex..., in: html)
+        guard let match = regex.firstMatch(in: html, range: range),
+              let valueRange = Range(match.range(at: 1), in: html) else {
+            return nil
+        }
+        return String(html[valueRange])
     }
 
     /// Duration only, via the iOS client.
