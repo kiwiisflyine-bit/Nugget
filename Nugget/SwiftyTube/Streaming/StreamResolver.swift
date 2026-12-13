@@ -13,6 +13,10 @@ public struct StreamResolveOptions: Sendable {
     public var poToken: String?
     /// PoToken appended to stream URLs (`&pot=`).
     public var streamingDataPoToken: String?
+    /// Alternate PoToken binding to try if primary `streamingDataPoToken` gets 403.
+    public var alternateStreamingDataPoToken: String?
+    /// When true, `StreamResolver.resolve` validates candidate formats until one passes.
+    public var validateCandidates: Bool
     /// Caller-preferred format (used when still present in the response).
     public var preferredFormat: Format?
     public var forDownload: Bool
@@ -24,6 +28,8 @@ public struct StreamResolveOptions: Sendable {
     public init(
         poToken: String? = nil,
         streamingDataPoToken: String? = nil,
+        alternateStreamingDataPoToken: String? = nil,
+        validateCandidates: Bool = false,
         preferredFormat: Format? = nil,
         forDownload: Bool = false,
         audioQuality: AudioQuality = .auto,
@@ -32,6 +38,8 @@ public struct StreamResolveOptions: Sendable {
     ) {
         self.poToken = poToken
         self.streamingDataPoToken = streamingDataPoToken
+        self.alternateStreamingDataPoToken = alternateStreamingDataPoToken
+        self.validateCandidates = validateCandidates
         self.preferredFormat = preferredFormat
         self.forDownload = forDownload
         self.audioQuality = audioQuality
@@ -204,24 +212,26 @@ public enum StreamResolver: Sendable {
 
         var chosenFormat: Format?
         var resolvedStreamUrl: String?
+        var winningPoToken: String? = options.streamingDataPoToken
+        var potAlreadyAppended = false
+        var validationAttempts = 0
         var lastResolveError: Error?
 
         for candidate in candidates {
+            let baseUrl: String
             if let url = candidate.url, !url.isEmpty {
-                chosenFormat = candidate
                 if client.useSignatureTimestamp || client.useWebPoTokens,
                    let transformN = providers.transformN {
-                    resolvedStreamUrl = (try? await transformN(url)) ?? url
+                    baseUrl = (try? await transformN(url)) ?? url
                 } else {
-                    resolvedStreamUrl = url
+                    baseUrl = url
                 }
                 if client.useWebPoTokens {
                     SwiftyTubeLog.info(
-                        "[\(client.clientName)] Direct URL selected itag=\(candidate.itag ?? 0) nChanged=\(resolvedStreamUrl != url)"
+                        "[\(client.clientName)] Direct URL selected itag=\(candidate.itag ?? 0) nChanged=\(baseUrl != url)"
                     )
                 }
                 SwiftyTubeLog.debug("Direct URL selected for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
-                break
             } else if let cipherText = candidate.signatureCipher ?? candidate.cipher {
                 SwiftyTubeLog.debug("Format itag=\(candidate.itag ?? 0) requires cipher deobfuscation")
                 guard let cipherURL = providers.cipherURL, let playerJs = providers.playerJs else {
@@ -230,19 +240,45 @@ public enum StreamResolver: Sendable {
                 }
                 do {
                     let playerJsContent = try await playerJs()
-                    let url = try await cipherURL(cipherText, playerJsContent)
-                    chosenFormat = candidate
-                    resolvedStreamUrl = url
+                    baseUrl = try await cipherURL(cipherText, playerJsContent)
                     if client.useWebPoTokens {
                         SwiftyTubeLog.info("[\(client.clientName)] Cipher URL resolved itag=\(candidate.itag ?? 0)")
                     }
-                    SwiftyTubeLog.debug("Resolved cipher URL for itag=\(candidate.itag ?? 0): \(url.prefix(120))...")
-                    break
+                    SwiftyTubeLog.debug("Resolved cipher URL for itag=\(candidate.itag ?? 0): \(baseUrl.prefix(120))...")
                 } catch {
                     lastResolveError = error
                     SwiftyTubeLog.notice("Cipher deobfuscation failed for itag=\(candidate.itag ?? 0): \(error). Trying next candidate.")
+                    continue
                 }
+            } else {
+                continue
             }
+
+            if options.validateCandidates {
+                validationAttempts += 1
+                if let validated = await Self.validateCandidateURL(
+                    baseUrl: baseUrl,
+                    itag: candidate.itag ?? 0,
+                    client: client,
+                    options: options,
+                    providers: providers
+                ) {
+                    chosenFormat = candidate
+                    resolvedStreamUrl = validated.url
+                    winningPoToken = validated.pot
+                    potAlreadyAppended = true
+                    break
+                }
+                lastResolveError = StreamError.validationFailed(client.clientName)
+                if validationAttempts >= 4 {
+                    break
+                }
+                continue
+            }
+
+            chosenFormat = candidate
+            resolvedStreamUrl = baseUrl
+            break
         }
 
         // If no direct/ciphered adaptive format worked (e.g. iOS SABR-only formats)
@@ -288,11 +324,13 @@ public enum StreamResolver: Sendable {
         }
 
         var finalStreamUrl = streamUrl
-        if let pot = options.streamingDataPoToken, client.useWebPoTokens {
-            finalStreamUrl = Self.appendingPoToken(to: finalStreamUrl, pot: pot)
-            SwiftyTubeLog.info("[\(client.clientName)] Appended &pot= (len=\(pot.count))")
-        } else if client.useWebPoTokens {
-            SwiftyTubeLog.notice("[\(client.clientName)] No streamingDataPoToken available")
+        if !potAlreadyAppended {
+            if let pot = winningPoToken, client.useWebPoTokens {
+                finalStreamUrl = Self.appendingPoToken(to: finalStreamUrl, pot: pot)
+                SwiftyTubeLog.info("[\(client.clientName)] Appended &pot= (len=\(pot.count))")
+            } else if client.useWebPoTokens {
+                SwiftyTubeLog.notice("[\(client.clientName)] No streamingDataPoToken available")
+            }
         }
 
         let videoDetails = response.videoDetails
@@ -305,7 +343,7 @@ public enum StreamResolver: Sendable {
                   let url = videoFormat.url, !url.isEmpty else {
                 return streamingData.hlsManifestUrl
             }
-            guard let pot = options.streamingDataPoToken, client.useWebPoTokens else {
+            guard let pot = winningPoToken, client.useWebPoTokens else {
                 return url
             }
             return Self.appendingPoToken(to: url, pot: pot)
@@ -354,6 +392,58 @@ public enum StreamResolver: Sendable {
         )
 
         return result
+    }
+
+    /// Validates a resolved base stream URL, trying primary and alternate PoToken bindings.
+    private static func validateCandidateURL(
+        baseUrl: String,
+        itag: Int,
+        client: YouTubeClient,
+        options: StreamResolveOptions,
+        providers: StreamResolveProviders
+    ) async -> (url: String, pot: String?)? {
+        guard client.useWebPoTokens else {
+            let valid = await validateStream(
+                url: baseUrl,
+                userAgent: client.userAgent,
+                clientName: client.clientName,
+                onStreamRejection: providers.onStreamRejection
+            )
+            return valid ? (baseUrl, nil) : nil
+        }
+
+        var potCandidates: [(label: String, pot: String?)] = []
+        if let primary = options.streamingDataPoToken {
+            potCandidates.append(("session", primary))
+        }
+        if let alternate = options.alternateStreamingDataPoToken,
+           alternate != options.streamingDataPoToken {
+            potCandidates.append(("content", alternate))
+        }
+        if potCandidates.isEmpty {
+            potCandidates.append(("none", nil))
+        }
+
+        for candidate in potCandidates {
+            let urlWithPot: String
+            if let pot = candidate.pot {
+                urlWithPot = appendingPoToken(to: baseUrl, pot: pot)
+                SwiftyTubeLog.info("[\(client.clientName)] Validating itag=\(itag) pot=\(candidate.label) (len=\(pot.count))")
+            } else {
+                urlWithPot = baseUrl
+                SwiftyTubeLog.notice("[\(client.clientName)] Validating itag=\(itag) without pot")
+            }
+            let valid = await validateStream(
+                url: urlWithPot,
+                userAgent: client.userAgent,
+                clientName: client.clientName,
+                onStreamRejection: providers.onStreamRejection
+            )
+            if valid {
+                return (urlWithPot, candidate.pot)
+            }
+        }
+        return nil
     }
 
     /// Encodes query parameter delimiters so base64/base64url `pot` and `sig` stay intact.
