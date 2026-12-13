@@ -198,9 +198,7 @@ public final class CipherWebView: NSObject {
                 )
                 if let deobfuscated = deobfuscated {
                     let sep = url.contains("?") ? "&" : "?"
-                    let encodedSig = deobfuscated.addingPercentEncoding(
-                        withAllowedCharacters: .urlQueryAllowed
-                    ) ?? deobfuscated
+                    let encodedSig = StreamResolver.encodeQueryValue(deobfuscated)
                     url += "\(sep)\(spParam)=\(encodedSig)"
                 } else {
                     throw CipherError.deobfuscationFailed("sig deobfuscation returned nil (no cipher function exported)")
@@ -221,7 +219,8 @@ public final class CipherWebView: NSObject {
             let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
             if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
                 let range = NSRange(url.startIndex..., in: url)
-                return regex.stringByReplacingMatches(in: url, range: range, withTemplate: "n=\(transformed)")
+                let template = "n=" + NSRegularExpression.escapedTemplate(for: transformed)
+                return regex.stringByReplacingMatches(in: url, range: range, withTemplate: template)
             }
         } else {
             SwiftyTubeLog.notice("n-transform returned unchanged or nil; keeping original n parameter")
