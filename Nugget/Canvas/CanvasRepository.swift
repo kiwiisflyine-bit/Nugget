@@ -22,7 +22,7 @@ actor CanvasRepository {
 
         var isExpired: Bool {
             guard clip == nil else { return false }
-            return Date().timeIntervalSince(cachedAt) >= Self.negativeCacheTTL
+            return Date().timeIntervalSince(cachedAt) >= CanvasRepository.negativeCacheTTL
         }
 
         func reusable(nowWithAlbum: Bool) -> Bool {
@@ -54,7 +54,7 @@ actor CanvasRepository {
         }
         if forceRefresh {
             cache.removeValue(forKey: key)
-            keyOrder.removeAll { $0 == key }
+            keyOrder.removeAll { \$0 == key }
         }
 
         let lookup: Task<CanvasLookupResult, Never>
@@ -99,7 +99,7 @@ actor CanvasRepository {
     func invalidate(videoId: String) {
         let key = cacheKey(videoId: videoId)
         cache.removeValue(forKey: key)
-        keyOrder.removeAll { $0 == key }
+        keyOrder.removeAll { \$0 == key }
     }
 
     func clear() {
@@ -113,7 +113,7 @@ actor CanvasRepository {
 
     private func store(key: String, entry: Entry) {
         cache[key] = entry
-        keyOrder.removeAll { $0 == key }
+        keyOrder.removeAll { \$0 == key }
         keyOrder.append(key)
         while keyOrder.count > Self.cacheSize, let eldest = keyOrder.first {
             keyOrder.removeFirst()
