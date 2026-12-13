@@ -600,6 +600,12 @@ final class NowPlaying {
         return artist
     }
 
+    @MainActor
+    func markPlaybackSucceeded(videoId: String?) {
+        guard let videoId, self.videoId == videoId else { return }
+        recentFailures.removeValue(forKey: videoId)
+    }
+
     func stopped(videoId: String?, isEof: Bool = true) {
         guard self.videoId == videoId else { return }
 
@@ -741,14 +747,18 @@ final class NowPlaying {
             let tokenMatches = await MainActor.run { self.currentLoadToken == expectedToken }
             guard tokenMatches else { return }
 
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            let stillCurrent = await MainActor.run {
+                self.currentLoadToken == expectedToken && self.videoId == videoId
+            }
+            guard stillCurrent else { return }
+
             do {
                 try await PlaybackManager.shared.resolveAndPlay(
                     videoId: videoId,
                     loadToken: expectedToken
                 )
-                _ = await MainActor.run {
-                    self.recentFailures.removeValue(forKey: videoId)
-                }
             } catch {
                 if Task.isCancelled || error is CancellationError { return }
                 let stillCurrent = await MainActor.run {
