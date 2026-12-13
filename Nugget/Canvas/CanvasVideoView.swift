@@ -17,17 +17,21 @@ struct CanvasVideoView: View {
     let onDominantColorsChange: ([Color]?) -> Void
     let onCanvasResolved: ((Bool) -> Void)?
 
+    private static let maxPlaybackRetries = 2
+
     @State private var clipURL: URL?
     @State private var revealed = false
+    @State private var playbackAttempt = 0
+    @State private var retryTask: Task<Void, Never>?
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.clear
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .task(id: "\(videoId ?? "")-\(enabled)") {
+                    .task(id: "\(videoId ?? "")-\(enabled)-\(playbackAttempt)") {
                         onDominantColorsChange(nil)
-                        await resolve()
+                        await resolve(forceRefresh: playbackAttempt > 0)
                     }
 
                 if let activeURL = clipURL {
@@ -35,12 +39,13 @@ struct CanvasVideoView: View {
                         url: activeURL,
                         isPlaying: isPlaying,
                         onFirstFrame: {
+                            playbackAttempt = 0
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 revealed = true
                             }
                         },
                         onPlaybackFailed: {
-                            handlePlaybackFailed()
+                            handlePlaybackFailed(failedURL: activeURL)
                         }
                     )
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -55,16 +60,42 @@ struct CanvasVideoView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .onChange(of: "\(videoId ?? "")-\(enabled)") { _, _ in
+            retryTask?.cancel()
+            retryTask = nil
+            playbackAttempt = 0
+        }
+        .onDisappear {
+            retryTask?.cancel()
+            retryTask = nil
+        }
         .ignoresSafeArea()
     }
 
-    private func handlePlaybackFailed() {
+    private func handlePlaybackFailed(failedURL: URL) {
         revealed = false
         clipURL = nil
         onCanvasResolved?(false)
+
+        CanvasPlayerPreloader.shared.invalidate(url: failedURL)
+
+        guard enabled, videoId != nil else { return }
+        guard playbackAttempt < Self.maxPlaybackRetries else { return }
+
+        let nextAttempt = playbackAttempt + 1
+        let targetVideoId = videoId
+        retryTask?.cancel()
+        retryTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(nextAttempt) * 350_000_000)
+            guard !Task.isCancelled, self.videoId == targetVideoId, self.enabled else { return }
+            if let vid = targetVideoId {
+                await CanvasRepository.shared.invalidate(videoId: vid)
+            }
+            self.playbackAttempt = nextAttempt
+        }
     }
 
-    private func resolve() async {
+    private func resolve(forceRefresh: Bool) async {
         revealed = false
         clipURL = nil
         onCanvasResolved?(false)
@@ -73,7 +104,7 @@ struct CanvasVideoView: View {
             return
         }
 
-        if let cached = await CanvasRepository.shared.cachedClip(videoId: videoId) {
+        if !forceRefresh, let cached = await CanvasRepository.shared.cachedClip(videoId: videoId) {
             guard !Task.isCancelled else { return }
             clipURL = cached.url
             onCanvasResolved?(true)
@@ -83,7 +114,8 @@ struct CanvasVideoView: View {
             videoId: videoId,
             title: title,
             artist: artist,
-            album: album
+            album: album,
+            forceRefresh: forceRefresh
         ) else {
             guard !Task.isCancelled else { return }
             return
