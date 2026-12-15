@@ -131,28 +131,28 @@ private final class LoginNavigationDelegate: NSObject, WKNavigationDelegate {
                 return true
             }
             guard let self, let (harvested, sapisid) = session else { return }
-            await self.importSession(harvested: harvested, sapisid: sapisid, webView: webView)
+            self.importSession(harvested: harvested, sapisid: sapisid, webView: webView)
         }
     }
-    private func importSession(harvested: [String: String], sapisid: String, webView: WKWebView) async {
+    private func importSession(harvested: [String: String], sapisid: String, webView: WKWebView) {
         didCaptureSession = true
-
-        // Extract dataSyncId before persisting so Keychain receives it on initial sign-in.
-        var resolvedDataSyncId = model.dataSyncId
-        if let result = try? await webView.evaluateJavaScript("window.yt?.config_?.DATASYNC_ID ?? ''") as? String,
-           !result.isEmpty {
-            resolvedDataSyncId = result
-            model.dataSyncId = result
-            Log.login.debug("  ✅ Found dataSyncId: \(result.prefix(15))...")
-        } else {
-            Log.login.debug("  ⚠️ dataSyncId not found in page context")
-        }
-
         model.handleLogin(
             cookies: harvested,
             sapisid: sapisid,
             visitorData: harvested["visitor_data"],
-            dataSyncId: resolvedDataSyncId
+            dataSyncId: model.dataSyncId
         )
+
+        // Extract dataSyncId from the YouTube page config via JS injection
+        webView.evaluateJavaScript("window.yt?.config_?.DATASYNC_ID ?? ''") { [weak self] result, error in
+            if let dataSyncId = result as? String, !dataSyncId.isEmpty {
+                self?.model.dataSyncId = dataSyncId
+                Log.login.debug("  ✅ Found dataSyncId: \(dataSyncId.prefix(15))...")
+            } else if let error {
+                Log.login.error("  ⚠️ JS eval for dataSyncId failed: \(error.localizedDescription)")
+            } else {
+                Log.login.debug("  ⚠️ dataSyncId not found in page context")
+            }
+        }
     }
 }
