@@ -1,8 +1,7 @@
 //
 //  CipherWebView.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -198,7 +197,9 @@ public final class CipherWebView: NSObject {
                 )
                 if let deobfuscated = deobfuscated {
                     let sep = url.contains("?") ? "&" : "?"
-                    let encodedSig = StreamResolver.encodeQueryValue(deobfuscated)
+                    let encodedSig = deobfuscated.addingPercentEncoding(
+                        withAllowedCharacters: .urlQueryAllowed
+                    ) ?? deobfuscated
                     url += "\(sep)\(spParam)=\(encodedSig)"
                 } else {
                     throw CipherError.deobfuscationFailed("sig deobfuscation returned nil (no cipher function exported)")
@@ -206,25 +207,26 @@ public final class CipherWebView: NSObject {
             }
         }
 
-        return await transformN(in: url)
-    }
-
-    /// Transforms the `n` query parameter in a stream URL when `n`-transform is active.
-    /// Keeps the original `n` parameter intact if transformation fails or returns unchanged.
-    public func transformN(in url: String) async -> String {
-        guard let nValue = extractNParam(from: url) else { return url }
-        if let transformed = try? await evaluateJS("transformN(\(escapeJs(nValue)))"),
-           !transformed.isEmpty,
-           transformed != nValue {
-            let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
-            if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                let range = NSRange(url.startIndex..., in: url)
-                let template = "n=" + NSRegularExpression.escapedTemplate(for: transformed)
-                return regex.stringByReplacingMatches(in: url, range: range, withTemplate: template)
+        if let nValue = extractNParam(from: url) {
+            if let transformed = try? await evaluateJS(
+                "transformN(\(escapeJs(nValue)))"
+            ), !transformed.isEmpty, transformed != nValue {
+                let pattern = "(?<=[?&])n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
+                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                    let range = NSRange(url.startIndex..., in: url)
+                    url = regex.stringByReplacingMatches(in: url, range: range, withTemplate: "n=\(transformed)")
+                }
+            } else {
+                let pattern = "&?n=\(NSRegularExpression.escapedPattern(for: nValue))(?=&|$)"
+                if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+                    let range = NSRange(url.startIndex..., in: url)
+                    url = regex.stringByReplacingMatches(in: url, range: range, withTemplate: "")
+                        .replacingOccurrences(of: "?&", with: "?")
+                        .replacingOccurrences(of: "\\?$", with: "", options: .regularExpression)
+                }
             }
-        } else {
-            SwiftyTubeLog.notice("n-transform returned unchanged or nil; keeping original n parameter")
         }
+
         return url
     }
 
