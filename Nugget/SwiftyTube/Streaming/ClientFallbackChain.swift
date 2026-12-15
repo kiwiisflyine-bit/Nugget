@@ -1,8 +1,7 @@
 //
 //  ClientFallbackChain.swift
-//  SwiftyTube
+// 
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -36,7 +35,7 @@ public enum ClientFallbackChain: Sendable {
     public static var preferred: [FallbackClient] {
         direct + [
             FallbackClient(client: .webRemix, skipValidation: false),
-            FallbackClient(client: .web, skipValidation: false)
+            FallbackClient(client: .web, skipValidation: true)
         ]
     }
 
@@ -47,13 +46,13 @@ public enum ClientFallbackChain: Sendable {
             FallbackClient(client: .webMusic, skipValidation: false),
             FallbackClient(client: .webRemix, skipValidation: false)
         ] + direct + [
-            FallbackClient(client: .web, skipValidation: false)
+            FallbackClient(client: .web, skipValidation: true)
         ]
     }
 
     /// Fallback chain for main-YouTube playback.
     public static var youtube: [FallbackClient] {
-        direct + [FallbackClient(client: .web, skipValidation: false)]
+        direct + [FallbackClient(client: .web, skipValidation: true)]
     }
 
     /// Chain for downloads, supporting both 256AAC and non-256/general formats.
