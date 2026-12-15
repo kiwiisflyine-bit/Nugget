@@ -1,8 +1,8 @@
 //
 //  InnerTubeClient.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
+//  
 //
 
 // Minimal transport actor. Returns raw JSON - apps parse
@@ -17,7 +17,6 @@ public actor InnerTubeClient {
     private let decoder: JSONDecoder
 
     var auth: AuthState
-    var didAttemptDataSyncFetch = false
 
     public init(config: SwiftyTubeConfig, auth: AuthState = .guest) {
         self.config = config
@@ -36,7 +35,6 @@ public actor InnerTubeClient {
 
     public func updateAuth(_ auth: AuthState) {
         self.auth = auth
-        self.didAttemptDataSyncFetch = false
     }
 
     public func currentAuth() -> AuthState {
