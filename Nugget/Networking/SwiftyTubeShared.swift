@@ -2,7 +2,6 @@
 //  SwiftyTubeShared.swift
 //  Nugget
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -62,37 +61,10 @@ extension StreamResolveProviders {
     static var nuggetLive: StreamResolveProviders {
         var providers = StreamResolveProviders.live
         providers.poTokenProvider = { videoId in
-            var streamAuth = await InnerTubeClient.streamShared.currentAuth()
-            if !streamAuth.cookies.isEmpty && streamAuth.dataSyncId == nil {
-                await InnerTubeClient.streamShared.ensureDataSyncId()
-                streamAuth = await InnerTubeClient.streamShared.currentAuth()
-            }
-            if streamAuth.dataSyncId == nil && streamAuth.visitorData == nil {
-                try? await InnerTubeClient.streamShared.ensureVisitorData()
-                streamAuth = await InnerTubeClient.streamShared.currentAuth()
-            }
-            let fallbackAuth = await InnerTubeClient.nuggetShared.currentAuth()
-            let dataSyncId = streamAuth.dataSyncId?
-                .split(separator: "|")
-                .first
-                .map(String.init)
-                .flatMap { $0.isEmpty ? nil : $0 }
-            let (sessionBinding, bindingSource): (String, String) = {
-                if let dataSyncId { return (dataSyncId, "dataSyncId") }
-                if let vd = streamAuth.visitorData { return (vd, "streamVisitorData") }
-                if let vd = fallbackAuth.visitorData { return (vd, "fallbackVisitorData") }
-                return (PlaybackManager.sessionId, "sessionId")
-            }()
-            SwiftyTubeLog.info("PoToken binding source=\(bindingSource) for \(videoId)")
-            do {
-                return try await PoTokenGenerator.shared.generate(
-                    videoId: videoId,
-                    sessionId: sessionBinding
-                )
-            } catch {
-                SwiftyTubeLog.error("PoToken generation failed for \(videoId): \(error.localizedDescription)")
-                return nil
-            }
+            try? await PoTokenGenerator.shared.generate(
+                videoId: videoId,
+                sessionId: PlaybackManager.sessionId
+            )
         }
         providers.resolvedFormatHandler = { info in
             _ = try? await DatabaseService.shared.insertOrReplace(FormatEntity(
