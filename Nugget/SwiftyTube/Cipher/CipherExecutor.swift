@@ -1,8 +1,7 @@
 //
 //  CipherExecutor.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -36,17 +35,6 @@ public actor CipherExecutor {
         return try await view.resolveCipherURL(cipherText: cipherText)
     }
 
-    public func transformN(url: String) async throws -> String {
-        let view: CipherWebView
-        if let customWebView {
-            view = customWebView
-        } else {
-            view = await CipherWebView.shared
-        }
-        try await view.load()
-        return await view.transformN(in: url)
-    }
-
     public func getSignatureTimestamp() async throws -> Int {
         try await fetcher.getSignatureTimestamp()
     }
@@ -63,9 +51,6 @@ public extension StreamResolveProviders {
                     playerJs: playerJs,
                     playerHash: nil
                 )
-            },
-            transformN: { url in
-                try await CipherExecutor.shared.transformN(url: url)
             },
             playerJs: { try await PlayerJsFetcher.shared.getPlayerJs() },
             onStreamRejection: { await PlayerConfigStore.shared.notifyStreamRejection() }
