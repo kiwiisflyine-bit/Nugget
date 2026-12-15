@@ -1,8 +1,7 @@
 //
 //  StreamFallback.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -139,9 +138,10 @@ public enum StreamFallback: Sendable {
         }
         defer { poTokenTask?.cancel() }
 
-        func poTokenOptions() async -> PoTokenResult? {
-            guard let poTokenTask else { return nil }
-            return await poTokenTask.value
+        func poTokenOptions() async -> (poToken: String?, streamingDataPoToken: String?) {
+            guard let poTokenTask else { return (nil, nil) }
+            let resolved = await poTokenTask.value
+            return (resolved?.playerRequestPoToken, resolved?.streamingDataPoToken)
         }
 
         let seek256AAC = !request.options.forDownload && request.options.audioQuality == .aac256
@@ -152,19 +152,12 @@ public enum StreamFallback: Sendable {
 
         for entry in request.chain {
             var options = request.options
-            let shouldValidateHere = request.policy.validateStreams && !entry.skipValidation
             if entry.client.useWebPoTokens, poTokenTask != nil {
-                if let minted = await poTokenOptions() {
-                    options.poToken = minted.playerRequestPoToken
-                    options.streamingDataPoToken = minted.streamingDataPoToken
-                    options.alternateStreamingDataPoToken = minted.alternateStreamingPoToken
-                }
+                let minted = await poTokenOptions()
+                options.poToken = minted.poToken ?? options.poToken
+                options.streamingDataPoToken = minted.streamingDataPoToken
+                    ?? options.streamingDataPoToken
             }
-            // Googlevideo Range probes can be rejected even when mpv can load the
-            // signed/PoToken-bound URL successfully. Let PoToken-backed web
-            // candidates reach the player instead of treating the probe as the
-            // source of truth.
-            options.validateCandidates = false
 
             do {
                 let result = try await StreamResolver.resolve(
@@ -175,16 +168,15 @@ public enum StreamFallback: Sendable {
                     providers: providers
                 )
 
-                if shouldValidateHere && !entry.client.useWebPoTokens && !options.validateCandidates {
+                if request.policy.validateStreams, !entry.skipValidation {
                     let valid = await StreamResolver.validateStream(
                         url: result.streamUrl,
                         userAgent: result.userAgent,
-                        clientName: result.clientName,
                         onStreamRejection: providers.onStreamRejection
                     )
                     guard valid else {
                         lastError = StreamError.validationFailed(result.clientName)
-                        SwiftyTubeLog.notice("\(result.clientName) Range validation failed, trying next")
+                        SwiftyTubeLog.debug("\(result.clientName) Range validation failed, trying next")
                         continue
                     }
                 }
@@ -362,11 +354,11 @@ public enum StreamFallback: Sendable {
         _ format: Format,
         providers: StreamResolveProviders = .none
     ) async throws -> String {
-        if let url = format.url, !url.isEmpty { return url.decodingHTMLEntities() }
+        if let url = format.url, !url.isEmpty { return url }
         if let cipherText = format.signatureCipher ?? format.cipher,
            let cipherURL = providers.cipherURL,
            let playerJs = providers.playerJs {
-            return (try await cipherURL(cipherText, await playerJs())).decodingHTMLEntities()
+            return try await cipherURL(cipherText, await playerJs())
         }
         throw StreamError.noStreamUrl
     }
