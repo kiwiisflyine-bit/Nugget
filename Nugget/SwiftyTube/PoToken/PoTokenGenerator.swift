@@ -1,8 +1,7 @@
 //
 //  PoTokenGenerator.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
 //
 
 import Foundation
@@ -66,7 +65,6 @@ public actor PoTokenGenerator: NSObject {
 
             let webView = WKWebView(frame: .zero, configuration: config)
             webView.isHidden = true
-            webView.customUserAgent = BotGuardService.defaultUserAgent
             webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
             return webView
         }
@@ -88,34 +86,26 @@ public actor PoTokenGenerator: NSObject {
     }
 
     public func generate(videoId: String, sessionId: String?) async throws -> PoTokenResult {
-        do {
-            try await ensureWebView()
-            try await ensureMinter()
-        } catch {
-            SwiftyTubeLog.error("PoToken minter setup failed: \(error.localizedDescription)")
-            minterReady = false
-            throw error
-        }
+        try await ensureWebView()
+        try await ensureMinter()
 
         let sessionIdStr = sessionId ?? "SESSION"
         do {
-            let sessionToken = try await generatePoToken(sessionIdStr)
-            let contentToken = try await generatePoToken(videoId)
+            let playerToken = try await generatePoToken(sessionIdStr)
+            let streamingToken = try await generatePoToken(videoId)
             return PoTokenResult(
-                playerRequestPoToken: sessionToken,
-                streamingDataPoToken: contentToken,
-                alternateStreamingPoToken: sessionToken
+                playerRequestPoToken: playerToken,
+                streamingDataPoToken: streamingToken
             )
         } catch {
-            SwiftyTubeLog.error("Token generation failed (\(error.localizedDescription)), re-creating minter...")
+            SwiftyTubeLog.error("Token generation failed, re-creating minter...")
             minterReady = false
             try await ensureMinter()
-            let sessionToken = try await generatePoToken(sessionIdStr)
-            let contentToken = try await generatePoToken(videoId)
+            let playerToken = try await generatePoToken(sessionIdStr)
+            let streamingToken = try await generatePoToken(videoId)
             return PoTokenResult(
-                playerRequestPoToken: sessionToken,
-                streamingDataPoToken: contentToken,
-                alternateStreamingPoToken: sessionToken
+                playerRequestPoToken: playerToken,
+                streamingDataPoToken: streamingToken
             )
         }
     }
@@ -319,11 +309,7 @@ public actor PoTokenGenerator: NSObject {
         let bytes = u8string
             .split(separator: ",")
             .compactMap { UInt8($0.trimmingCharacters(in: .whitespaces)) }
-        guard !bytes.isEmpty else { return u8string }
-        return Data(bytes)
-            .base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
+        return bytes.isEmpty ? u8string : Data(bytes).base64EncodedString()
     }
 }
 
