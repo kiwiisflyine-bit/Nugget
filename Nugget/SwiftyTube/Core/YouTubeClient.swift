@@ -1,8 +1,8 @@
 //
 //  YouTubeClient.swift
-//  SwiftyTube
+//  
 //
-//  Created on 03/10/2026.
+//  
 //
 
 import Foundation
@@ -71,7 +71,8 @@ public struct YouTubeClient: Sendable, Hashable, Codable {
         self.embedUrl = embedUrl
     }
 
-    public static let webUserAgent = BotGuardService.defaultUserAgent
+    public static let webUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
     /// YouTube Music default.
     public static let webRemix = YouTubeClient(
