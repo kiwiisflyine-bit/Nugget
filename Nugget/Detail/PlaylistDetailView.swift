@@ -359,6 +359,17 @@ struct PlaylistDetailView: View {
     @State private var playlistTrackSort: LibrarySongSort = .timeAddedNewest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(SettingsStore.self) private var settings
+    @ObservedObject private var likeStore = LikeStore.shared
+
+    private var hasAnyYouTubeLiked: Bool {
+        !likeStore.youtubeLiked.values.filter { $0 }.isEmpty
+            || (viewModel.playlist?.songCount ?? 0) > 0
+    }
+
+    private var hasAnySpotifyLiked: Bool {
+        !likeStore.spotifyLiked.values.filter { $0 }.isEmpty
+    }
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -394,6 +405,7 @@ struct PlaylistDetailView: View {
         .miniPlayerTracksScroll()
         .navigationTitle(viewModel.playlist?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if isEditable {
                 ToolbarItem(placement: .primaryAction) {
@@ -465,71 +477,67 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func header(for playlist: PlaylistDetailInfo) -> some View {
-        VStack(spacing: 12) {
-            if let thumbnailUrl = playlist.thumbnailUrl {
-                HeroArtworkView(url: thumbnailUrl)
-            } else {
-                let songArtwork = playlist.songs.prefix(4).compactMap(\.thumbnailUrl)
-                if songArtwork.count >= 4 {
-                    ArtworkMosaicView(urls: songArtwork)
-                } else if let firstArtwork = songArtwork.first {
-                    HeroArtworkView(url: firstArtwork)
-                } else {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 200, height: 200)
-                        .overlay(
-                            Image(systemName: "music.note.list")
-                                .font(.system(size: 60))
-                                .foregroundColor(.white.opacity(0.8))
-                        )
-                        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+        ZStack(alignment: .top) {
+            PlaylistHeaderBackdrop(
+                imageURL: playlistHeaderImageURL(for: playlist),
+                accentColor: settings.accentColor
+            )
+            .ignoresSafeArea(edges: .top)
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 16) {
+                    playlistArtworkTile(for: playlist)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(playlist.title)
+                            .font(.title2.weight(.bold))
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+
+                        let metaParts = metaStrings(for: playlist)
+                        if !metaParts.isEmpty {
+                            Text(metaParts.joined(separator: " · "))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
 
-            Text(playlist.title)
-                .font(.title2)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-
-            let metaParts = metaStrings(for: playlist)
-            if !metaParts.isEmpty {
-                Text(metaParts.joined(separator: " | "))
-                    .font(.subheadline)
-                    .foregroundStyle(.tertiary)
-            }
-
-            if let authorName = playlist.authorName {
-                Group {
-                    if let authorId = playlist.authorBrowseId {
-                        NavigationLink(value: DetailRoute.artist(browseId: authorId)) {
+                if let authorName = playlist.authorName {
+                    Group {
+                        if let authorId = playlist.authorBrowseId {
+                            NavigationLink(value: DetailRoute.artist(browseId: authorId)) {
+                                authorRow(name: authorName, avatarUrl: playlist.authorAvatarUrl)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             authorRow(name: authorName, avatarUrl: playlist.authorAvatarUrl)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        authorRow(name: authorName, avatarUrl: playlist.authorAvatarUrl)
                     }
                 }
-            }
 
-            if let desc = playlist.descriptionText, !desc.isEmpty {
-                Text(desc)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(3)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 4)
-            }
+                if let desc = playlist.descriptionText, !desc.isEmpty {
+                    Text(desc)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
 
-            PlaybackControlsView(
-                showsMore: true,
-                onPlay: { playAll(playlist) },
-                onShuffle: { shufflePlay(playlist) },
-                onMore: { showMoreSheet = true }
-            )
+                PlaybackControlsView(
+                    accent: settings.accentColor,
+                    showsMore: true,
+                    onPlay: { playAll(playlist) },
+                    onShuffle: { shufflePlay(playlist) },
+                    onMore: { showMoreSheet = true }
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 24)
         }
-        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
         .sheet(isPresented: $showMoreSheet) {
             PlaylistMoreSheet(
                 playlist: playlist,
@@ -540,6 +548,43 @@ struct PlaylistDetailView: View {
                     }
                 },
                 onDownload: { viewModel.downloadAll(for: playlist) }
+            )
+        }
+    }
+
+    private func playlistHeaderImageURL(for playlist: PlaylistDetailInfo) -> String? {
+        playlistEntity?.thumbnailUrl ?? playlist.thumbnailUrl
+    }
+
+    @ViewBuilder
+    private func playlistArtworkTile(for playlist: PlaylistDetailInfo) -> some View {
+        if let autoRoute = viewModel.autoRoute {
+            switch autoRoute {
+            case .likedSongs:
+                PlaylistArtworkTile(
+                    imageURL: nil,
+                    icon: "heart.fill",
+                    accentColor: settings.accentColor,
+                    usesSharedHeartBadge: true,
+                    isYouTubeLiked: hasAnyYouTubeLiked,
+                    isSpotifyLiked: hasAnySpotifyLiked,
+                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                    size: 88
+                )
+            case .topSongs:
+                PlaylistArtworkTile(
+                    imageURL: nil,
+                    icon: "trophy.fill",
+                    accentColor: settings.accentColor,
+                    size: 88
+                )
+            }
+        } else {
+            PlaylistArtworkTile(
+                imageURL: playlistHeaderImageURL(for: playlist),
+                accentColor: settings.accentColor,
+                usesAccentBackground: false,
+                size: 88
             )
         }
     }
