@@ -58,7 +58,7 @@ actor SpotifyRadioService {
 
         // 4. Local Spotify liked / library fallback if still sparse
         if candidates.count < 5 {
-            if let liked = try? await SpotifyLibraryStore.shared.fetchLikedTracks(sort: .recentlyAdded) {
+            if let liked = try? await SpotifyLibraryStore.shared.fetchLikedTracks(sort: .timeAddedNewest) {
                 candidates.append(contentsOf: liked.shuffled().prefix(15))
             }
         }
