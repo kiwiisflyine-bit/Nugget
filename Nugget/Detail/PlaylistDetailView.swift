@@ -414,7 +414,11 @@ struct PlaylistDetailView: View {
             ? (viewModel.playlist?.title ?? "")
             : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .playlistHeaderToolbarBackground(
+            isTranslucent: settings.translucentPlaylistHeader,
+            accentColor: settings.accentColor,
+            isVisible: scrollOffset > PlaylistBannerMetrics.height - 24
+        )
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: { showMoreSheet = true }) {
