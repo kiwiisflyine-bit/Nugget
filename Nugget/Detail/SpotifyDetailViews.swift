@@ -113,11 +113,7 @@ struct SpotifyPlaylistDetailView: View {
             ? (title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Spotify Playlist") : title)
             : "")
         .navigationBarTitleDisplayMode(.inline)
-        .playlistHeaderToolbarBackground(
-            isTranslucent: settings.translucentPlaylistHeader,
-            accentColor: settings.accentColor,
-            isVisible: scrollOffset > PlaylistBannerMetrics.height - 24
-        )
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: { showMoreSheet = true }) {
