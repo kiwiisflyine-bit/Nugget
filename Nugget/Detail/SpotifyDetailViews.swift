@@ -17,6 +17,7 @@ struct SpotifyPlaylistDetailView: View {
     let isLikedSongs: Bool
 
     @Environment(SettingsStore.self) private var settings
+    @ObservedObject private var likeStore = LikeStore.shared
     @State private var title = ""
     @State private var subtitle: String?
     @State private var thumbnailUrl: String?
@@ -103,6 +104,7 @@ struct SpotifyPlaylistDetailView: View {
         .miniPlayerTracksScroll()
         .navigationTitle(title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Spotify Playlist") : title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task {
             await loadFromCache()
             await refreshRemoteIfNeeded()
@@ -131,86 +133,78 @@ struct SpotifyPlaylistDetailView: View {
 
     @ViewBuilder
     private var headerView: some View {
-        VStack(spacing: 12) {
-            if isLikedSongs {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(
-                            LinearGradient(
-                                colors: [settings.accentColor.opacity(0.6), settings.accentColor],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 200, height: 200)
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 64))
-                        .foregroundColor(.white)
-                }
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
-            } else if let thumbnailUrl {
-                HeroArtworkView(url: thumbnailUrl)
-            } else {
-                let songArtwork = songs.prefix(4).compactMap(\.thumbnailUrl)
-                if songArtwork.count >= 4 {
-                    ArtworkMosaicView(urls: songArtwork)
-                } else if let firstArtwork = songArtwork.first {
-                    HeroArtworkView(url: firstArtwork)
-                } else {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(LinearGradient(colors: [.green.opacity(0.7), .green], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 200, height: 200)
-                        .overlay(
-                            Image(systemName: "music.note.list")
-                                .font(.system(size: 60))
-                                .foregroundColor(.white.opacity(0.85))
-                        )
-                        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
-                }
-            }
-
-            Text(title.isEmpty ? (isLikedSongs ? "Liked Songs" : "Playlist") : title)
-                .font(.title2)
-                .fontWeight(.bold)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-
-            let meta = metaParts
-            if !meta.isEmpty {
-                Text(meta.joined(separator: " | "))
-                    .font(.subheadline)
-                    .foregroundStyle(.tertiary)
-            }
-
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            PlaybackControlsView(
-                accent: settings.accentColor,
-                showsMore: true,
-                onPlay: {
-                    PlaybackQueue.play(
-                        songs,
-                        contextTitle: queueContextTitle,
-                        log: Log.spotify,
-                        context: "spotifyPlayAll"
-                    )
-                },
-                onShuffle: {
-                    PlaybackQueue.playShuffled(
-                        songs,
-                        contextTitle: queueContextTitle,
-                        log: Log.spotify,
-                        context: "spotifyShuffle"
-                    )
-                },
-                onMore: { showMoreSheet = true }
+        ZStack(alignment: .top) {
+            PlaylistHeaderBackdrop(
+                imageURL: isLikedSongs ? nil : thumbnailUrl,
+                accentColor: settings.accentColor
             )
+            .ignoresSafeArea(edges: .top)
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 16) {
+                    PlaylistArtworkTile(
+                        imageURL: isLikedSongs ? nil : thumbnailUrl,
+                        icon: isLikedSongs ? "heart.fill" : "music.note.list",
+                        accentColor: settings.accentColor,
+                        usesAccentBackground: isLikedSongs,
+                        usesSharedHeartBadge: isLikedSongs,
+                        isYouTubeLiked: false,
+                        isSpotifyLiked: isLikedSongs,
+                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                        size: 88
+                    )
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Playlist") : title)
+                            .font(.title2.weight(.bold))
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+
+                        let meta = metaParts
+                        if !meta.isEmpty {
+                            Text(meta.joined(separator: " · "))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+
+                PlaybackControlsView(
+                    accent: settings.accentColor,
+                    showsMore: true,
+                    onPlay: {
+                        PlaybackQueue.play(
+                            songs,
+                            contextTitle: queueContextTitle,
+                            log: Log.spotify,
+                            context: "spotifyPlayAll"
+                        )
+                    },
+                    onShuffle: {
+                        PlaybackQueue.playShuffled(
+                            songs,
+                            contextTitle: queueContextTitle,
+                            log: Log.spotify,
+                            context: "spotifyShuffle"
+                        )
+                    },
+                    onMore: { showMoreSheet = true }
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 24)
         }
-        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
     }
 
     private var metaParts: [String] {
