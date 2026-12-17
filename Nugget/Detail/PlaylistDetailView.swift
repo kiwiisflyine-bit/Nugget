@@ -2,11 +2,22 @@
 //  PlaylistDetailView.swift
 //  Nugget
 //
-//  Created on 03/07/2026.
+//  
 //
 
 import SwiftUI
 import GRDB
+
+private enum PlaylistTrackSort: String, CaseIterable, Identifiable {
+    case timeAddedAscending = "Time Added (Oldest First)"
+    case timeAddedDescending = "Time Added (Newest First)"
+    case nameAscending = "Name (A to Z)"
+    case nameDescending = "Name (Z to A)"
+    case sizeAscending = "Size (Shortest First)"
+    case sizeDescending = "Size (Longest First)"
+
+    var id: String { rawValue }
+}
 
 // MARK: - View Model
 
@@ -355,6 +366,7 @@ struct PlaylistDetailView: View {
     @State private var showAddSongs = false
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
+    @State private var playlistTrackSort: PlaylistTrackSort = .timeAddedAscending
 
     @Environment(\.dismiss) private var dismiss
 
@@ -421,12 +433,16 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func playlistContent(for playlist: PlaylistDetailInfo) -> some View {
+        let orderedPlaylist = playlistBySort(playlist)
+
         LazyVStack(spacing: 0) {
-            header(for: playlist)
+            header(for: orderedPlaylist)
                 .padding(.bottom, 8)
 
+            playlistSortControls
+
             if viewModel.autoRoute != nil {
-                sortControls
+                autoSortControls
             }
 
             if playlist.songs.isEmpty {
@@ -437,9 +453,23 @@ struct PlaylistDetailView: View {
                         .foregroundColor(.secondary)
                 }
             } else {
-                songRows(for: playlist)
+                songRows(for: orderedPlaylist)
             }
         }
+    }
+
+    private var playlistSortControls: some View {
+        HStack {
+            Spacer()
+            Picker("Sort", selection: $playlistTrackSort) {
+                ForEach(PlaylistTrackSort.allCases) { sort in
+                    Text(sort.rawValue).tag(sort)
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -538,7 +568,7 @@ struct PlaylistDetailView: View {
     }
 
     @ViewBuilder
-    private var sortControls: some View {
+    private var autoSortControls: some View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
@@ -574,6 +604,42 @@ struct PlaylistDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
+    }
+
+    private func playlistBySort(_ playlist: PlaylistDetailInfo) -> PlaylistDetailInfo {
+        var sortedPlaylist = playlist
+        let indexedSongs = Array(playlist.songs.enumerated())
+
+        switch playlistTrackSort {
+        case .timeAddedAscending:
+            return playlist
+        case .timeAddedDescending:
+            sortedPlaylist.songs = Array(playlist.songs.reversed())
+        case .nameAscending:
+            sortedPlaylist.songs = indexedSongs.sorted {
+                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
+                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedAscending
+            }.map { $0.element }
+        case .nameDescending:
+            sortedPlaylist.songs = indexedSongs.sorted {
+                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
+                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedDescending
+            }.map { $0.element }
+        case .sizeAscending:
+            sortedPlaylist.songs = indexedSongs.sorted {
+                $0.element.duration == $1.element.duration
+                    ? $0.offset < $1.offset
+                    : $0.element.duration < $1.element.duration
+            }.map { $0.element }
+        case .sizeDescending:
+            sortedPlaylist.songs = indexedSongs.sorted {
+                $0.element.duration == $1.element.duration
+                    ? $0.offset < $1.offset
+                    : $0.element.duration > $1.element.duration
+            }.map { $0.element }
+        }
+
+        return sortedPlaylist
     }
 
     @ViewBuilder
