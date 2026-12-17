@@ -7,15 +7,20 @@
 
 import SwiftUI
 
-/// Standard chrome for menu sheets: NavigationStack + padded card column on
-/// the grouped background with medium/large detents and a drag indicator.
+/// Standard chrome for menu sheets: NavigationStack + padded cards on a
+/// material background with medium/large detents and a drag indicator.
 /// Content needing `navigationDestination` should wrap itself in a `Group`
 /// carrying that modifier (it must live inside the NavigationStack).
 struct SheetChrome<Content: View>: View {
     let content: Content
+    let detents: Set<PresentationDetent>
 
-    init(@ViewBuilder content: () -> Content) {
+    init(
+        detents: Set<PresentationDetent> = [.medium, .large],
+        @ViewBuilder content: () -> Content
+    ) {
         self.content = content()
+        self.detents = detents
     }
 
     var body: some View {
@@ -26,11 +31,12 @@ struct SheetChrome<Content: View>: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(.clear)
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
         .presentationDragIndicator(.visible)
+        .presentationBackground(.regularMaterial)
     }
 }
 
