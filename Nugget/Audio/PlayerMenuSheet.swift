@@ -121,11 +121,6 @@ struct PlayerMenuSheet: View {
 
     // MARK: - EQ + App Volume
 
-    private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Color(.secondarySystemGroupedBackground))
-    }
-
     private var eqVolumeCard: some View {
         HStack(spacing: 12) {
             NavigationLink(value: Destination.equalizer) {
@@ -136,6 +131,7 @@ struct PlayerMenuSheet: View {
                     .background(Capsule().fill(settings.accentColor.opacity(0.15)))
                     .foregroundStyle(settings.accentColor)
             }
+            .buttonStyle(.plain)
 
             Image(systemName: volumeIconName)
                 .font(.callout)
@@ -155,7 +151,7 @@ struct PlayerMenuSheet: View {
             .accessibilityLabel("App volume")
         }
         .padding(16)
-        .background(cardBackground)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var volumeIconName: String {
@@ -183,8 +179,7 @@ struct PlayerMenuSheet: View {
                 showShareDialog = true
             }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var separator: some View {
@@ -554,7 +549,8 @@ struct SongDetailsView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
+        .scrollContentBackground(.hidden)
+        .background(.clear)
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadMetadata() }
@@ -617,10 +613,7 @@ struct SongDetailsView: View {
             VStack(spacing: 0) {
                 content()
             }
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
-            )
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
