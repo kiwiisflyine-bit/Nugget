@@ -28,6 +28,7 @@ struct SpotifyPlaylistDetailView: View {
     @State private var trackSort: LibrarySongSort = .timeAddedNewest
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
+    @State private var scrollOffset: CGFloat = 0
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -102,9 +103,25 @@ struct SpotifyPlaylistDetailView: View {
         }
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
-        .navigationTitle(title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Spotify Playlist") : title)
+        .onScrollGeometryChange(
+            for: CGFloat.self,
+            of: { $0.contentOffset.y },
+            action: { _, newOffset in scrollOffset = newOffset }
+        )
+        .ignoresSafeArea(edges: .top)
+        .navigationTitle(scrollOffset > PlaylistBannerMetrics.height - 24
+            ? (title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Spotify Playlist") : title)
+            : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: { showMoreSheet = true }) {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("More options")
+            }
+        }
         .task {
             await loadFromCache()
             await refreshRemoteIfNeeded()
@@ -136,73 +153,48 @@ struct SpotifyPlaylistDetailView: View {
         ZStack(alignment: .top) {
             PlaylistHeaderBackdrop(
                 imageURL: isLikedSongs ? nil : thumbnailUrl,
-                accentColor: settings.accentColor
+                accentColor: settings.accentColor,
+                icon: isLikedSongs ? "heart.fill" : "folder.fill"
             )
-            .ignoresSafeArea(edges: .top)
 
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 16) {
-                    PlaylistArtworkTile(
-                        imageURL: isLikedSongs ? nil : thumbnailUrl,
-                        icon: isLikedSongs ? "heart.fill" : "music.note.list",
-                        accentColor: settings.accentColor,
-                        usesAccentBackground: isLikedSongs,
-                        usesSharedHeartBadge: isLikedSongs,
-                        isYouTubeLiked: false,
-                        isSpotifyLiked: isLikedSongs,
-                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                        size: 88
+            PlaylistBannerContent(
+                title: title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Playlist") : title,
+                metadata: metaParts.joined(separator: " · "),
+                subtitle: subtitle,
+                accentColor: settings.accentColor,
+                onDownload: downloadAll,
+                controlsEnabled: !songs.isEmpty,
+                onPlay: {
+                    PlaybackQueue.play(
+                        songs,
+                        contextTitle: queueContextTitle,
+                        log: Log.spotify,
+                        context: "spotifyPlayAll"
                     )
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title.isEmpty ? (isLikedSongs ? "Spotify Liked Songs" : "Playlist") : title)
-                            .font(.title2.weight(.bold))
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-
-                        let meta = metaParts
-                        if !meta.isEmpty {
-                            Text(meta.joined(separator: " · "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                },
+                onShuffle: {
+                    PlaybackQueue.playShuffled(
+                        songs,
+                        contextTitle: queueContextTitle,
+                        log: Log.spotify,
+                        context: "spotifyShuffle"
+                    )
                 }
-
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-
-                PlaybackControlsView(
-                    accent: settings.accentColor,
-                    showsMore: true,
-                    onPlay: {
-                        PlaybackQueue.play(
-                            songs,
-                            contextTitle: queueContextTitle,
-                            log: Log.spotify,
-                            context: "spotifyPlayAll"
-                        )
-                    },
-                    onShuffle: {
-                        PlaybackQueue.playShuffled(
-                            songs,
-                            contextTitle: queueContextTitle,
-                            log: Log.spotify,
-                            context: "spotifyShuffle"
-                        )
-                    },
-                    onMore: { showMoreSheet = true }
+            ) {
+                PlaylistArtworkTile(
+                    imageURL: isLikedSongs ? nil : thumbnailUrl,
+                    icon: isLikedSongs ? "heart.fill" : "folder.fill",
+                    accentColor: settings.accentColor,
+                    usesAccentBackground: isLikedSongs || thumbnailUrl == nil,
+                    usesSharedHeartBadge: isLikedSongs,
+                    isYouTubeLiked: false,
+                    isSpotifyLiked: isLikedSongs,
+                    isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
+                    size: 88
                 )
-                .frame(maxWidth: .infinity)
+            } details: {
+                EmptyView()
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 28)
-            .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity)
     }
