@@ -2,7 +2,7 @@
 //  LibraryView.swift
 //  Nugget
 //
-//  Created on 05/07/2026.
+//  
 //
 
 import SwiftUI
@@ -414,29 +414,15 @@ struct LibraryView: View {
 
     private func autoPlaylistCell(info: AutoPlaylistInfo) -> some View {
         HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(autoPlaylistGradient())
-                if info.usesSharedHeartBadge {
-                    PlatformHeartIcon(
-                        isYouTubeLiked: info.forceSpotifyLiked ? false : hasAnyYouTubeLiked,
-                        isSpotifyLiked: info.forceSpotifyLiked ? true : hasAnySpotifyLiked,
-                        isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled,
-                        outlineColor: .white,
-                        fillColor: .white,
-                        size: 26
-                    )
-                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                } else {
-                    Image(systemName: info.icon)
-                        .font(.title3)
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                }
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+            PlaylistArtworkTile(
+                imageURL: nil,
+                icon: info.icon,
+                accentColor: settings.accentColor,
+                usesSharedHeartBadge: info.usesSharedHeartBadge,
+                isYouTubeLiked: info.forceSpotifyLiked ? false : hasAnyYouTubeLiked,
+                isSpotifyLiked: info.forceSpotifyLiked || hasAnySpotifyLiked,
+                isSpotifyEnabled: likeStore.isSpotifyIntegrationEnabled
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(LocalizedStringKey(info.title))
@@ -453,15 +439,6 @@ struct LibraryView: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-    }
-
-    private func autoPlaylistGradient() -> LinearGradient {
-        let accent = settings.accentColor
-        return LinearGradient(
-            colors: [accent.opacity(0.55), accent],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
     }
 
     private func itemCell(url: String?, title: String, subtitle: String?) -> some View {
