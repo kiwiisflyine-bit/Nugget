@@ -357,6 +357,7 @@ struct PlaylistDetailView: View {
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
     @State private var playlistTrackSort: LibrarySongSort = .timeAddedNewest
+    @State private var scrollOffset: CGFloat = 0
 
     @Environment(\.dismiss) private var dismiss
     @Environment(SettingsStore.self) private var settings
@@ -403,12 +404,26 @@ struct PlaylistDetailView: View {
         }
         .scrollDisabled(viewModel.isLoading || viewModel.error != nil || viewModel.playlist == nil)
         .miniPlayerTracksScroll()
-        .navigationTitle(viewModel.playlist?.title ?? "")
+        .onScrollGeometryChange(
+            for: CGFloat.self,
+            of: { $0.contentOffset.y },
+            action: { _, newOffset in scrollOffset = newOffset }
+        )
+        .ignoresSafeArea(edges: .top)
+        .navigationTitle(scrollOffset > PlaylistBannerMetrics.height - 24
+            ? (viewModel.playlist?.title ?? "")
+            : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: { showMoreSheet = true }) {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("More options")
+            }
             if isEditable {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { showAddSongs = true }, label: {
                         Image(systemName: "plus")
                     })
@@ -480,30 +495,22 @@ struct PlaylistDetailView: View {
         ZStack(alignment: .top) {
             PlaylistHeaderBackdrop(
                 imageURL: playlistHeaderImageURL(for: playlist),
-                accentColor: settings.accentColor
+                accentColor: settings.accentColor,
+                icon: playlistBannerIcon
             )
-            .ignoresSafeArea(edges: .top)
 
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 16) {
-                    playlistArtworkTile(for: playlist)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(playlist.title)
-                            .font(.title2.weight(.bold))
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-
-                        let metaParts = metaStrings(for: playlist)
-                        if !metaParts.isEmpty {
-                            Text(metaParts.joined(separator: " · "))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
+            PlaylistBannerContent(
+                title: playlist.title,
+                metadata: metaStrings(for: playlist).joined(separator: " · "),
+                subtitle: playlist.descriptionText,
+                accentColor: settings.accentColor,
+                onDownload: { viewModel.downloadAll(for: playlist) },
+                controlsEnabled: !playlist.songs.isEmpty,
+                onPlay: { playAll(playlist) },
+                onShuffle: { shufflePlay(playlist) }
+            ) {
+                playlistArtworkTile(for: playlist)
+            } details: {
                 if let authorName = playlist.authorName {
                     Group {
                         if let authorId = playlist.authorBrowseId {
@@ -516,26 +523,7 @@ struct PlaylistDetailView: View {
                         }
                     }
                 }
-
-                if let desc = playlist.descriptionText, !desc.isEmpty {
-                    Text(desc)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-
-                PlaybackControlsView(
-                    accent: settings.accentColor,
-                    showsMore: true,
-                    onPlay: { playAll(playlist) },
-                    onShuffle: { shufflePlay(playlist) },
-                    onMore: { showMoreSheet = true }
-                )
-                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 28)
-            .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $showMoreSheet) {
@@ -549,6 +537,14 @@ struct PlaylistDetailView: View {
                 },
                 onDownload: { viewModel.downloadAll(for: playlist) }
             )
+        }
+    }
+
+    private var playlistBannerIcon: String {
+        switch viewModel.autoRoute {
+        case .some(.likedSongs): "heart.fill"
+        case .some(.topSongs): "trophy.fill"
+        case nil: "folder.fill"
         }
     }
 
