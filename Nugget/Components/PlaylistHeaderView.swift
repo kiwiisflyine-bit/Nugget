@@ -96,7 +96,7 @@ struct PlaylistBannerContent<Artwork: View, Details: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 97)
+            Color.clear.frame(height: 121)
 
             HStack(spacing: 16) {
                 artwork
@@ -187,7 +187,7 @@ struct PlaylistArtworkTile: View {
     var size: CGFloat = 56
 
     private var cornerRadius: CGFloat {
-        size * 0.18
+        size * 0.12
     }
 
     var body: some View {
