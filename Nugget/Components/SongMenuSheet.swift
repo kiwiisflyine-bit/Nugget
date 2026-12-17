@@ -201,9 +201,8 @@ struct SongMenuSheet: View {
             Spacer()
         }
         .padding(16)
-        .background(
+        .glassEffect(.regular, in:
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
         )
     }
 
@@ -223,8 +222,7 @@ struct SongMenuSheet: View {
                 showShareDialog = true
             }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var separator: some View {
