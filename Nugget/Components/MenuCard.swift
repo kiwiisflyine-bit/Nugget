@@ -51,7 +51,7 @@ struct MenuCard<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .background(.ultraThinMaterial, in:
+        .glassEffect(.regular, in:
             RoundedRectangle(cornerRadius: DesignTokens.sheetRadius, style: .continuous)
         )
     }
