@@ -401,6 +401,8 @@ struct AddSongToPlaylistSheet: View {
                             }
                         }
                     }
+                    .scrollContentBackground(.hidden)
+                    .background(.clear)
                 }
             }
             .navigationTitle("Add to Playlist")
@@ -451,6 +453,7 @@ struct AddSongToPlaylistSheet: View {
             .task { await loadPlaylists() }
         }
         .appSheetChrome()
+        .presentationBackground(.regularMaterial)
     }
 
     private func loadPlaylists() async {
