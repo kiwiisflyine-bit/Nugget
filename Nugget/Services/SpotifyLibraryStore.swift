@@ -47,18 +47,26 @@ actor SpotifyLibraryStore {
         }
     }
 
-    func fetchLikedTracks(sort: LibrarySongSort = .recentlyAdded) async throws -> [SpotifyTrackEntity] {
+    func fetchLikedTracks(sort: LibrarySongSort = .timeAddedNewest) async throws -> [SpotifyTrackEntity] {
         try await db.read { db in
             var request = SpotifyTrackEntity.filter(Column("liked") == true)
             switch sort {
-            case .recentlyAdded:
+            case .timeAddedNewest:
                 request = request.order(Column("liked_position").asc, Column("updated_at").desc)
-            case .title:
+            case .timeAddedOldest:
+                request = request.order(Column("liked_position").desc, Column("updated_at").asc)
+            case .nameAscending:
                 request = request.order(Column("title").asc)
+            case .nameDescending:
+                request = request.order(Column("title").desc)
             case .artist:
                 request = request.order(Column("artist_name").asc, Column("title").asc)
             case .mostPlayed:
-                request = request.order(Column("liked_position").asc)
+                request = request.order(Column("play_count").desc, Column("last_played_at").desc)
+            case .durationLongest:
+                request = request.order(Column("duration").desc)
+            case .durationShortest:
+                request = request.order(Column("duration").asc)
             }
             return try request.fetchAll(db)
         }
@@ -68,14 +76,36 @@ actor SpotifyLibraryStore {
         try await db.fetchOne(SpotifyPlaylistEntity.self, key: id)
     }
 
-    func fetchPlaylistTracks(playlistId: String) async throws -> [SpotifyTrackEntity] {
-        try await db.fetchAll(
+    func fetchPlaylistTracks(
+        playlistId: String,
+        sort: LibrarySongSort = .timeAddedNewest
+    ) async throws -> [SpotifyTrackEntity] {
+        let orderBy: String
+        switch sort {
+        case .timeAddedNewest:
+            orderBy = "m.position ASC"
+        case .timeAddedOldest:
+            orderBy = "m.position DESC"
+        case .nameAscending:
+            orderBy = "t.title COLLATE NOCASE ASC"
+        case .nameDescending:
+            orderBy = "t.title COLLATE NOCASE DESC"
+        case .artist:
+            orderBy = "t.artist_name COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC"
+        case .mostPlayed:
+            orderBy = "t.play_count DESC, t.last_played_at DESC"
+        case .durationLongest:
+            orderBy = "t.duration DESC"
+        case .durationShortest:
+            orderBy = "t.duration ASC"
+        }
+        return try await db.fetchAll(
             SpotifyTrackEntity.self,
             sql: """
                 SELECT t.* FROM spotify_track t
                 INNER JOIN spotify_playlist_track m ON m.track_id = t.id
                 WHERE m.playlist_id = ?
-                ORDER BY m.position ASC
+                ORDER BY \(orderBy), t.id ASC
                 """,
             arguments: [playlistId]
         )
