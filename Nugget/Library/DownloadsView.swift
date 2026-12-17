@@ -12,14 +12,16 @@ struct DownloadsView: View {
     @State private var showMoreSheet = false
     @State private var trackSort: LibrarySongSort = .timeAddedNewest
     @State private var playCounts: [String: Int] = [:]
-    @State private var scrollOffset: CGFloat = 0
+    @State private var sortedSongs: [SongItem] = []
+    @State private var totalDuration: Int = 0
+    @State private var showNavigationTitle = false
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
-    private var songs: [SongItem] {
-        trackSort.sortedSongs(tracks.map { SongItem(entity: $0) }, playCounts: playCounts)
-    }
     private var activeDownloads: [(videoId: String, progress: Double)] {
         downloadManager.activeDownloads
+    }
+    private var trackIdsSignature: String {
+        tracks.map(\.id).joined(separator: ",")
     }
 
     var body: some View {
@@ -35,8 +37,7 @@ struct DownloadsView: View {
         }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(
-            scrollOffset > PlaylistBannerMetrics.height - 24
-                || (tracks.isEmpty && activeDownloads.isEmpty)
+            showNavigationTitle || (tracks.isEmpty && activeDownloads.isEmpty)
                 ? "Downloads"
                 : ""
         )
@@ -55,15 +56,28 @@ struct DownloadsView: View {
             if !downloadManager.isLoaded {
                 await downloadManager.reload()
             }
+            recomputeSortedSongs()
         }
-        .task(id: tracks.map(\.id).joined(separator: ",")) {
+        .task(id: trackIdsSignature) {
+            recomputeSortedSongs()
             do {
                 playCounts = try await DatabaseService.shared.fetchPlayCounts(for: tracks.map(\.id))
+                recomputeSortedSongs()
             } catch {
                 Log.downloadManager.error("Failed to load downloaded track play counts: \(error)")
             }
         }
+        .onChange(of: trackSort) {
+            recomputeSortedSongs()
+        }
         .detailRouteSheet(item: $pendingRoute)
+    }
+
+    private func recomputeSortedSongs() {
+        let currentTracks = tracks
+        totalDuration = currentTracks.reduce(0) { $0 + $1.duration }
+        let items = currentTracks.map { SongItem(entity: $0) }
+        sortedSongs = trackSort.sortedSongs(items, playCounts: playCounts)
     }
 
     private var emptyView: some View {
@@ -90,7 +104,7 @@ struct DownloadsView: View {
                 header
                     .padding(.bottom, 8)
 
-                if !songs.isEmpty {
+                if !sortedSongs.isEmpty {
                     sortControls
                 }
 
@@ -98,15 +112,19 @@ struct DownloadsView: View {
                     activeDownloadsSection
                 }
 
-                if !songs.isEmpty {
+                if !sortedSongs.isEmpty {
                     songRows
                 }
             }
         }
         .onScrollGeometryChange(
-            for: CGFloat.self,
-            of: { $0.contentOffset.y },
-            action: { _, newOffset in scrollOffset = newOffset }
+            for: Bool.self,
+            of: { $0.contentOffset.y > PlaylistBannerMetrics.height - 24 },
+            action: { _, shouldShowTitle in
+                if showNavigationTitle != shouldShowTitle {
+                    showNavigationTitle = shouldShowTitle
+                }
+            }
         )
         .ignoresSafeArea(edges: .top)
         .scrollDisabled(!downloadManager.isLoaded)
@@ -134,14 +152,14 @@ struct DownloadsView: View {
             title: "Downloads",
             icon: "folder.fill",
             songCount: tracks.count,
-            duration: tracks.reduce(0) { $0 + $1.duration },
+            duration: totalDuration,
             accentColor: settings.accentColor,
-            onDownload: { downloadManager.enqueueDownloads(songs: songs) },
+            onDownload: { downloadManager.enqueueDownloads(songs: sortedSongs) },
             onPlay: playAll,
             onShuffle: shufflePlay
         )
         .sheet(isPresented: $showMoreSheet) {
-            DownloadsMoreSheet(songs: songs)
+            DownloadsMoreSheet(songs: sortedSongs)
         }
     }
 
@@ -161,7 +179,7 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private var songRows: some View {
-        ForEach(Array(songs.enumerated()), id: \.element.videoId) { index, song in
+        ForEach(Array(sortedSongs.enumerated()), id: \.element.videoId) { index, song in
             VStack(spacing: 0) {
                 SongRowView(
                     song: song,
@@ -171,7 +189,7 @@ struct DownloadsView: View {
                     onNavigate: { pendingRoute = $0 }
                 )
 
-                if index < songs.count - 1 {
+                if index < sortedSongs.count - 1 {
                     Divider()
                         .padding(.leading, 76)
                 }
@@ -180,25 +198,25 @@ struct DownloadsView: View {
     }
 
     private func playAll() {
-        let songs = songs
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        let queue = sortedSongs
+        guard !queue.isEmpty else { return }
+        NowPlaying.shared.setQueue(queue, startIndex: 0)
+        NowPlaying.shared.update(with: queue[0])
+        Task { await playLocal(queue[0]) }
     }
 
     private func shufflePlay() {
-        let songs = songs.shuffled()
-        guard !songs.isEmpty else { return }
-        NowPlaying.shared.setQueue(songs, startIndex: 0)
-        NowPlaying.shared.update(with: songs[0])
-        Task { await playLocal(songs[0]) }
+        let queue = sortedSongs.shuffled()
+        guard !queue.isEmpty else { return }
+        NowPlaying.shared.setQueue(queue, startIndex: 0)
+        NowPlaying.shared.update(with: queue[0])
+        Task { await playLocal(queue[0]) }
     }
 
     private func playSong(_ song: SongItem) {
-        let songs = songs
-        if let index = songs.firstIndex(where: { $0.videoId == song.videoId }) {
-            NowPlaying.shared.setQueue(songs, startIndex: index)
+        let queue = sortedSongs
+        if let index = queue.firstIndex(where: { $0.videoId == song.videoId }) {
+            NowPlaying.shared.setQueue(queue, startIndex: index)
         } else {
             NowPlaying.shared.setQueue([song], startIndex: 0)
         }
