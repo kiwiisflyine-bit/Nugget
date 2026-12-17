@@ -12,6 +12,7 @@ struct DownloadsView: View {
     @State private var showMoreSheet = false
     @State private var trackSort: LibrarySongSort = .timeAddedNewest
     @State private var playCounts: [String: Int] = [:]
+    @State private var scrollOffset: CGFloat = 0
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
     private var songs: [SongItem] {
@@ -33,8 +34,22 @@ struct DownloadsView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Downloads")
+        .navigationTitle(
+            scrollOffset > PlaylistBannerMetrics.height - 24
+                || (tracks.isEmpty && activeDownloads.isEmpty)
+                ? "Downloads"
+                : ""
+        )
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: { showMoreSheet = true }) {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("More options")
+            }
+        }
         .refreshable { await downloadManager.reload() }
         .task {
             if !downloadManager.isLoaded {
@@ -88,6 +103,12 @@ struct DownloadsView: View {
                 }
             }
         }
+        .onScrollGeometryChange(
+            for: CGFloat.self,
+            of: { $0.contentOffset.y },
+            action: { _, newOffset in scrollOffset = newOffset }
+        )
+        .ignoresSafeArea(edges: .top)
         .scrollDisabled(!downloadManager.isLoaded)
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -111,13 +132,13 @@ struct DownloadsView: View {
     private var header: some View {
         PlaylistHeaderView(
             title: "Downloads",
-            thumbnails: Array(tracks.prefix(4).compactMap(\.thumbnailUrl)),
+            icon: "folder.fill",
             songCount: tracks.count,
             duration: tracks.reduce(0) { $0 + $1.duration },
             accentColor: settings.accentColor,
+            onDownload: { downloadManager.enqueueDownloads(songs: songs) },
             onPlay: playAll,
-            onShuffle: shufflePlay,
-            onMore: { showMoreSheet = true }
+            onShuffle: shufflePlay
         )
         .sheet(isPresented: $showMoreSheet) {
             DownloadsMoreSheet(songs: songs)
