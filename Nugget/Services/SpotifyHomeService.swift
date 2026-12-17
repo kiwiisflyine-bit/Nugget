@@ -18,7 +18,7 @@ actor SpotifyHomeService {
     func buildSupplementarySections() async -> [HomeSection] {
         guard SpotifyAccountStore.shared.isLoggedIn else { return [] }
 
-        async let likedTracks = (try? SpotifyLibraryStore.shared.fetchLikedTracks(sort: .recentlyAdded)) ?? []
+        async let likedTracks = (try? SpotifyLibraryStore.shared.fetchLikedTracks(sort: .timeAddedNewest)) ?? []
         async let userPlaylists = (try? SpotifyLibraryStore.shared.fetchPlaylists(limit: 20)) ?? []
         async let restBrowse = SpotifyLibraryService.shared.fetchRESTBrowseSections(limit: 12)
         async let homeJson = SpotifyLibraryService.shared.fetchHomeQuery(facet: nil)
