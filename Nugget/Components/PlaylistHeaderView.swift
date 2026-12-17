@@ -11,51 +11,6 @@ enum PlaylistBannerMetrics {
     static let height: CGFloat = 330
 }
 
-struct PlaylistHeaderToolbarBackground: ViewModifier {
-    let isTranslucent: Bool
-    let accentColor: Color
-    let isVisible: Bool
-
-    func body(content: Content) -> some View {
-        let backgroundStyle = isTranslucent
-            ? AnyShapeStyle(.ultraThinMaterial)
-            : AnyShapeStyle(
-                LinearGradient(
-                    stops: [
-                        .init(color: accentColor.opacity(0.5), location: 0),
-                        .init(color: accentColor.opacity(0), location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-
-        Group {
-            if isVisible {
-                content
-                    .toolbarBackground(backgroundStyle, for: .navigationBar)
-                    .toolbarBackground(.visible, for: .navigationBar)
-            } else {
-                content.toolbarBackground(.hidden, for: .navigationBar)
-            }
-        }
-    }
-}
-
-extension View {
-    func playlistHeaderToolbarBackground(
-        isTranslucent: Bool,
-        accentColor: Color,
-        isVisible: Bool
-    ) -> some View {
-        modifier(PlaylistHeaderToolbarBackground(
-            isTranslucent: isTranslucent,
-            accentColor: accentColor,
-            isVisible: isVisible
-        ))
-    }
-}
-
 struct PlaylistHeaderBackdrop: View {
     let imageURL: String?
     let accentColor: Color
