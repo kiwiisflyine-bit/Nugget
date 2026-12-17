@@ -10,9 +10,13 @@ struct DownloadsView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
+    @State private var trackSort: LibrarySongSort = .timeAddedNewest
+    @State private var playCounts: [String: Int] = [:]
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
-    private var songs: [SongItem] { tracks.map { SongItem(entity: $0) } }
+    private var songs: [SongItem] {
+        trackSort.sortedSongs(tracks.map { SongItem(entity: $0) }, playCounts: playCounts)
+    }
     private var activeDownloads: [(videoId: String, progress: Double)] {
         downloadManager.activeDownloads
     }
@@ -35,6 +39,13 @@ struct DownloadsView: View {
         .task {
             if !downloadManager.isLoaded {
                 await downloadManager.reload()
+            }
+        }
+        .task(id: tracks.map(\.id).joined(separator: ",")) {
+            do {
+                playCounts = try await DatabaseService.shared.fetchPlayCounts(for: tracks.map(\.id))
+            } catch {
+                Log.downloadManager.error("Failed to load downloaded track play counts: \(error)")
             }
         }
         .detailRouteSheet(item: $pendingRoute)
@@ -64,6 +75,10 @@ struct DownloadsView: View {
                 header
                     .padding(.bottom, 8)
 
+                if !songs.isEmpty {
+                    sortControls
+                }
+
                 if !activeDownloads.isEmpty {
                     activeDownloadsSection
                 }
@@ -77,6 +92,20 @@ struct DownloadsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .miniPlayerTracksScroll()
+    }
+
+    private var sortControls: some View {
+        HStack {
+            Spacer()
+            Picker("Sort", selection: $trackSort) {
+                ForEach(LibrarySongSort.allCases) { sort in
+                    Text(sort.displayName).tag(sort)
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private var header: some View {
