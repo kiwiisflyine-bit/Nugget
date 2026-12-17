@@ -213,13 +213,66 @@ extension DatabaseService {
 }
 
 enum LibrarySongSort: String, CaseIterable, Sendable, Identifiable {
-    case recentlyAdded = "Recently Added"
-    case title = "Title"
+    case timeAddedNewest = "Time Added (Newest First)"
+    case timeAddedOldest = "Time Added (Oldest First)"
+    case nameAscending = "Name (A to Z)"
+    case nameDescending = "Name (Z to A)"
     case artist = "Artist"
     case mostPlayed = "Most Played"
+    case durationLongest = "Duration (Longest)"
+    case durationShortest = "Duration (Shortest)"
 
     var id: String { rawValue }
     var displayName: String { rawValue }
+
+    func sortedSongs(_ songs: [SongItem], playCounts: [String: Int] = [:]) -> [SongItem] {
+        let indexedSongs = Array(songs.enumerated())
+        switch self {
+        case .timeAddedNewest:
+            return songs
+        case .timeAddedOldest:
+            return Array(songs.reversed())
+        case .nameAscending:
+            return indexedSongs.sorted {
+                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
+                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedAscending
+            }.map(\.element)
+        case .nameDescending:
+            return indexedSongs.sorted {
+                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
+                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedDescending
+            }.map(\.element)
+        case .artist:
+            return indexedSongs.sorted {
+                let leftArtist = $0.element.artists.first?.name ?? ""
+                let rightArtist = $1.element.artists.first?.name ?? ""
+                let comparison = leftArtist.localizedStandardCompare(rightArtist)
+                if comparison == .orderedSame {
+                    let titleComparison = $0.element.title.localizedStandardCompare($1.element.title)
+                    return titleComparison == .orderedSame ? $0.offset < $1.offset : titleComparison == .orderedAscending
+                }
+                return comparison == .orderedAscending
+            }.map(\.element)
+        case .mostPlayed:
+            return indexedSongs.sorted {
+                let leftCount = playCounts[$0.element.videoId, default: 0]
+                let rightCount = playCounts[$1.element.videoId, default: 0]
+                return leftCount == rightCount ? $0.offset < $1.offset : leftCount > rightCount
+            }.map(\.element)
+        case .durationLongest:
+            return indexedSongs.sorted {
+                $0.element.duration == $1.element.duration
+                    ? $0.offset < $1.offset
+                    : $0.element.duration > $1.element.duration
+            }.map(\.element)
+        case .durationShortest:
+            return indexedSongs.sorted {
+                $0.element.duration == $1.element.duration
+                    ? $0.offset < $1.offset
+                    : $0.element.duration < $1.element.duration
+            }.map(\.element)
+        }
+    }
 }
 
 // MARK: Personalization Queries
@@ -305,20 +358,69 @@ extension DatabaseService {
         }
     }
 
-    func fetchAllLikedSongs(sort: LibrarySongSort = .recentlyAdded) async throws -> [SongEntity] {
+    func fetchAllLikedSongs(sort: LibrarySongSort = .timeAddedNewest) async throws -> [SongEntity] {
         try await dbPool.read { db in
             var request = SongEntity.filter(Column("liked") == true)
+            if sort == .mostPlayed {
+                return try SongEntity.fetchAll(
+                    db,
+                    sql: """
+                        SELECT s.* FROM song s
+                        LEFT JOIN event e ON e.song_id = s.id
+                        WHERE s.liked = 1
+                        GROUP BY s.id
+                        ORDER BY COUNT(e.id) DESC, s.total_play_time DESC
+                        """
+                )
+            }
             switch sort {
-            case .title:
+            case .nameAscending:
                 request = request.order(Column("title").asc)
+            case .nameDescending:
+                request = request.order(Column("title").desc)
             case .artist:
                 request = request.order(Column("artist_name").asc, Column("title").asc)
-            case .recentlyAdded:
+            case .timeAddedNewest:
                 request = request.order(Column("create_date").desc)
+            case .timeAddedOldest:
+                request = request.order(Column("create_date").asc)
             case .mostPlayed:
-                request = request.order(Column("total_play_time").desc)
+                break
+            case .durationLongest:
+                request = request.order(Column("duration").desc)
+            case .durationShortest:
+                request = request.order(Column("duration").asc)
             }
             return try request.fetchAll(db)
+        }
+    }
+
+    func fetchPlayCounts(for songIds: [String]) async throws -> [String: Int] {
+        guard !songIds.isEmpty else { return [:] }
+        return try await dbPool.read { db in
+            var playCounts: [String: Int] = [:]
+            for offset in stride(from: 0, to: songIds.count, by: 900) {
+                let end = min(offset + 900, songIds.count)
+                let batch = Array(songIds[offset..<end])
+                let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ", ")
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        SELECT song_id, COUNT(*) AS play_count
+                        FROM event
+                        WHERE song_id IN (\(placeholders))
+                        GROUP BY song_id
+                        """,
+                    arguments: StatementArguments(batch)
+                )
+                for row in rows {
+                    if let songId = row["song_id"] as? String,
+                       let count = row["play_count"] as? Int {
+                        playCounts[songId] = count
+                    }
+                }
+            }
+            return playCounts
         }
     }
 
