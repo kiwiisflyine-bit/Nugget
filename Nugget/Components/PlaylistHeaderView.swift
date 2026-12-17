@@ -7,10 +7,15 @@
 
 import SwiftUI
 
+enum PlaylistBannerMetrics {
+    static let height: CGFloat = 440
+}
+
 struct PlaylistHeaderBackdrop: View {
     let imageURL: String?
     let accentColor: Color
-    var height: CGFloat = 320
+    var icon: String = "music.note.list"
+    var height: CGFloat = PlaylistBannerMetrics.height
 
     var body: some View {
         GeometryReader { geometry in
@@ -18,7 +23,7 @@ struct PlaylistHeaderBackdrop: View {
                 if let imageURL {
                     AsyncImageView(url: imageURL)
                         .frame(width: geometry.size.width, height: height)
-                        .blur(radius: 28)
+                        .blur(radius: 16)
                         .scaleEffect(1.08)
                         .overlay(Color.black.opacity(0.3))
                 } else {
@@ -27,12 +32,18 @@ struct PlaylistHeaderBackdrop: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
+                    Image(systemName: icon)
+                        .font(.system(size: 220, weight: .regular))
+                        .foregroundStyle(.white.opacity(0.18))
+                        .blur(radius: 16)
+                        .offset(y: -24)
                 }
 
                 LinearGradient(
                     stops: [
-                        .init(color: Color(.systemBackground).opacity(0.08), location: 0),
-                        .init(color: Color(.systemBackground).opacity(0.4), location: 0.58),
+                        .init(color: Color(.systemBackground).opacity(0.12), location: 0),
+                        .init(color: Color(.systemBackground).opacity(0.12), location: 0.48),
+                        .init(color: Color(.systemBackground).opacity(0.12), location: 0.72),
                         .init(color: Color(.systemBackground), location: 1)
                     ],
                     startPoint: .top,
@@ -44,6 +55,124 @@ struct PlaylistHeaderBackdrop: View {
         }
         .frame(height: height)
         .accessibilityHidden(true)
+    }
+}
+
+struct PlaylistBannerContent<Artwork: View, Details: View>: View {
+    let title: String
+    let metadata: String?
+    let subtitle: String?
+    let accentColor: Color
+    let onDownload: (() -> Void)?
+    let controlsEnabled: Bool
+    let onPlay: () -> Void
+    let onShuffle: () -> Void
+    let artwork: Artwork
+    let details: Details
+
+    init(
+        title: String,
+        metadata: String?,
+        subtitle: String?,
+        accentColor: Color,
+        onDownload: (() -> Void)?,
+        controlsEnabled: Bool = true,
+        onPlay: @escaping () -> Void,
+        onShuffle: @escaping () -> Void,
+        @ViewBuilder artwork: () -> Artwork,
+        @ViewBuilder details: () -> Details
+    ) {
+        self.title = title
+        self.metadata = metadata
+        self.subtitle = subtitle
+        self.accentColor = accentColor
+        self.onDownload = onDownload
+        self.controlsEnabled = controlsEnabled
+        self.onPlay = onPlay
+        self.onShuffle = onShuffle
+        self.artwork = artwork()
+        self.details = details()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 152)
+
+            HStack(spacing: 16) {
+                artwork
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title)
+                        .font(.title2.weight(.bold))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+
+                    if let metadata, !metadata.isEmpty {
+                        Text(metadata)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            details
+                .padding(.top, subtitle == nil ? 0 : 12)
+
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.top, 12)
+            }
+
+            Spacer(minLength: 16)
+
+            HStack {
+                if let onDownload {
+                    Button(action: onDownload) {
+                        Image(systemName: "arrow.down")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 52, height: 52)
+                            .background(Circle().fill(.black.opacity(0.34)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Download all")
+                    .disabled(!controlsEnabled)
+                }
+
+                Spacer()
+
+                HStack(spacing: 24) {
+                    Button(action: onShuffle) {
+                        Image(systemName: "shuffle")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 48, height: 52)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Shuffle")
+                    .disabled(!controlsEnabled)
+
+                    Button(action: onPlay) {
+                        Image(systemName: "play.fill")
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .frame(width: 64, height: 64)
+                            .background(Circle().fill(accentColor))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Play all")
+                    .disabled(!controlsEnabled)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .frame(height: PlaylistBannerMetrics.height)
     }
 }
 
@@ -105,124 +234,64 @@ struct PlaylistArtworkTile: View {
 struct PlaylistHeaderView: View {
     let title: String
     let subtitle: String?
-    let thumbnailUrl: String?
-    let thumbnails: [String]
+    let icon: String
     let songCount: Int
     let duration: Int
     let accentColor: Color
+    let onDownload: (() -> Void)?
     let onPlay: () -> Void
     let onShuffle: () -> Void
-    let onMore: (() -> Void)?
 
     init(
         title: String,
         subtitle: String? = nil,
-        thumbnailUrl: String? = nil,
-        thumbnails: [String] = [],
+        icon: String = "folder.fill",
         songCount: Int,
         duration: Int,
         accentColor: Color = .accentColor,
+        onDownload: (() -> Void)? = nil,
         onPlay: @escaping () -> Void,
-        onShuffle: @escaping () -> Void,
-        onMore: (() -> Void)? = nil
+        onShuffle: @escaping () -> Void
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.thumbnailUrl = thumbnailUrl
-        self.thumbnails = thumbnails
+        self.icon = icon
         self.songCount = songCount
         self.duration = duration
         self.accentColor = accentColor
+        self.onDownload = onDownload
         self.onPlay = onPlay
         self.onShuffle = onShuffle
-        self.onMore = onMore
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            artwork
-            textBlock
-            if songCount > 0 {
-                playbackControls
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 20)
-        .padding(.horizontal, 16)
-    }
-
-    private var textBlock: some View {
-        VStack(spacing: 6) {
-            Text(title)
-                .font(.title2.weight(.bold))
-            if let subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else if songCount > 0 {
-                Text(metadataLine)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-        }
-    }
-
-    private var playbackControls: some View {
-        PlaybackControlsView(
-            accent: accentColor,
-            showsShuffle: true,
-            showsMore: onMore != nil,
-            onPlay: onPlay,
-            onShuffle: onShuffle,
-            onMore: { onMore?() }
-        )
-    }
-
-    @ViewBuilder
-    private var artwork: some View {
-        if thumbnails.count >= 4 {
-            artGrid
-        } else if let url = thumbnailUrl ?? thumbnails.first {
-            artSingle(url: url)
-        } else {
-            artPlaceholder
-        }
-    }
-
-    private var artGrid: some View {
-        ArtworkMosaicView(urls: thumbnails)
-    }
-
-    private func artSingle(url: String) -> some View {
-        AsyncImageView(url: url)
-            .frame(width: 200, height: 200)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
-    }
-
-    private var artPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [
-                        accentColor.opacity(0.9),
-                        accentColor.opacity(0.55),
-                        Color.teal.opacity(0.65)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+        ZStack(alignment: .top) {
+            PlaylistHeaderBackdrop(
+                imageURL: nil,
+                accentColor: accentColor,
+                icon: icon
             )
-            .frame(width: 200, height: 200)
-            .overlay {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 56, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .symbolRenderingMode(.hierarchical)
+
+            PlaylistBannerContent(
+                title: title,
+                metadata: songCount > 0 ? metadataLine : nil,
+                subtitle: subtitle,
+                accentColor: accentColor,
+                onDownload: onDownload,
+                controlsEnabled: songCount > 0,
+                onPlay: onPlay,
+                onShuffle: onShuffle
+            ) {
+                PlaylistArtworkTile(
+                    imageURL: nil,
+                    icon: icon,
+                    accentColor: accentColor,
+                    size: 88
+                )
+            } details: {
+                EmptyView()
             }
-            .shadow(color: accentColor.opacity(0.35), radius: 16, y: 6)
+        }
     }
 
     private var metadataLine: String {
