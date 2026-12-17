@@ -453,7 +453,6 @@ struct AddSongToPlaylistSheet: View {
             .task { await loadPlaylists() }
         }
         .appSheetChrome()
-        .presentationBackground(.regularMaterial)
     }
 
     private func loadPlaylists() async {
