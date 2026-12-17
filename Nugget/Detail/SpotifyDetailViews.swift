@@ -144,7 +144,6 @@ struct SpotifyPlaylistDetailView: View {
                 onSync: { Task { await refreshRemoteIfNeeded(force: true) } },
                 onDownloadAll: downloadAll
             )
-            .presentationDetents([.height(220)])
         }
     }
 
@@ -386,7 +385,6 @@ struct SpotifyAlbumDetailView: View {
                 onSync: { Task { await refreshRemoteIfNeeded(force: true) } },
                 onDownloadAll: { DownloadManager.shared.enqueueDownloads(songs: Array(songs.reversed())) }
             )
-            .presentationDetents([.height(220)])
         }
     }
 
@@ -580,26 +578,29 @@ private struct SpotifyCollectionActionSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                Button {
+        SheetChrome(detents: [.height(220)]) {
+            MenuCard {
+                MenuRow(
+                    icon: "arrow.triangle.2.circlepath",
+                    title: isSyncing ? "Syncing..." : "Sync from Spotify"
+                ) {
                     dismiss()
                     onSync()
-                } label: {
-                    Label(isSyncing ? "Syncing..." : "Sync from Spotify", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .disabled(isSyncing)
 
-                Button {
+                Divider()
+
+                MenuRow(
+                    icon: "arrow.down.circle",
+                    title: "Download All (\(songCount))"
+                ) {
                     dismiss()
                     onDownloadAll()
-                } label: {
-                    Label("Download All (\(songCount))", systemImage: "arrow.down.circle")
                 }
                 .disabled(songCount == 0)
             }
             .navigationTitle(title.isEmpty ? "Options" : title)
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
