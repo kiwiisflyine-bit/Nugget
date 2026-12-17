@@ -167,6 +167,10 @@ final class SettingsStore {
         didSet { Self.defaults.set(playerTransparentIntensity, forKey: Keys.playerTransparentIntensity) }
     }
 
+    var translucentPlaylistHeader: Bool {
+        didSet { Self.defaults.set(translucentPlaylistHeader, forKey: Keys.translucentPlaylistHeader) }
+    }
+
     var preferredColorScheme: ColorScheme? {
         switch themeMode {
         case .system: return nil
@@ -355,6 +359,7 @@ final class SettingsStore {
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let playerBlurIntensity = "settings.playerBlurIntensity"
         static let playerTransparentIntensity = "settings.playerTransparentIntensity"
+        static let translucentPlaylistHeader = "settings.translucentPlaylistHeader"
         static let defaultTab = "settings.defaultTab"
         static let lyricsFontSize = "settings.lyricsFontSize"
         static let lyricsAlignment = "settings.lyricsAlignment"
@@ -431,6 +436,7 @@ final class SettingsStore {
         playerBackgroundStyle = Self.loadEnum(Keys.playerBackgroundStyle, default: .tinted)
         playerBlurIntensity = min(1.0, max(0.1, Self.load(Keys.playerBlurIntensity, default: 0.6)))
         playerTransparentIntensity = min(1.0, max(0.0, Self.load(Keys.playerTransparentIntensity, default: 0.35)))
+        translucentPlaylistHeader = Self.load(Keys.translucentPlaylistHeader, default: true)
         let storedTab = Self.load(Keys.defaultTab, default: 0)
         defaultTab = storedTab == 2 ? 3 : storedTab
         lyricsFontSize = Self.load(Keys.lyricsFontSize, default: 17)
