@@ -399,10 +399,18 @@ struct AddSongToPlaylistSheet: View {
                                         .foregroundStyle(.green)
                                 }
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
                     }
                     .scrollContentBackground(.hidden)
                     .background(.clear)
+                    .listStyle(.plain)
+                    .listRowSeparator(.hidden)
                 }
             }
             .navigationTitle("Add to Playlist")
