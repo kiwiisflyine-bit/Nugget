@@ -41,12 +41,7 @@ struct DownloadsView: View {
                 : ""
         )
         .navigationBarTitleDisplayMode(.inline)
-        .playlistHeaderToolbarBackground(
-            isTranslucent: settings.translucentPlaylistHeader,
-            accentColor: settings.accentColor,
-            isVisible: scrollOffset > PlaylistBannerMetrics.height - 24
-                || (tracks.isEmpty && activeDownloads.isEmpty)
-        )
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: { showMoreSheet = true }) {
