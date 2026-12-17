@@ -2,10 +2,105 @@
 //  PlaylistHeaderView.swift
 //  Nugget
 //
-//  Created on 28/08/2026.
+//  
 //
 
 import SwiftUI
+
+struct PlaylistHeaderBackdrop: View {
+    let imageURL: String?
+    let accentColor: Color
+    var height: CGFloat = 320
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                if let imageURL {
+                    AsyncImageView(url: imageURL)
+                        .frame(width: geometry.size.width, height: height)
+                        .blur(radius: 28)
+                        .scaleEffect(1.08)
+                        .overlay(Color.black.opacity(0.3))
+                } else {
+                    LinearGradient(
+                        colors: [accentColor.opacity(0.5), accentColor.opacity(0.18), Color(.systemBackground)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+
+                LinearGradient(
+                    stops: [
+                        .init(color: Color(.systemBackground).opacity(0.08), location: 0),
+                        .init(color: Color(.systemBackground).opacity(0.4), location: 0.58),
+                        .init(color: Color(.systemBackground), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .frame(width: geometry.size.width, height: height)
+            .clipped()
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+struct PlaylistArtworkTile: View {
+    let imageURL: String?
+    var icon: String = "music.note.list"
+    var accentColor: Color = .accentColor
+    var usesAccentBackground = true
+    var usesSharedHeartBadge = false
+    var isYouTubeLiked = false
+    var isSpotifyLiked = false
+    var isSpotifyEnabled = false
+    var size: CGFloat = 56
+
+    private var cornerRadius: CGFloat {
+        size * 0.18
+    }
+
+    var body: some View {
+        ZStack {
+            if let imageURL {
+                AsyncImageView(url: imageURL)
+            } else if usesAccentBackground {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [accentColor.opacity(0.55), accentColor],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                if usesSharedHeartBadge {
+                    PlatformHeartIcon(
+                        isYouTubeLiked: isYouTubeLiked,
+                        isSpotifyLiked: isSpotifyLiked,
+                        isSpotifyEnabled: isSpotifyEnabled,
+                        outlineColor: .white,
+                        fillColor: .white,
+                        size: size * 0.47
+                    )
+                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: size * 0.42, weight: .medium))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                }
+            } else {
+                AsyncImageView(url: nil)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.15), radius: size > 70 ? 12 : 3, y: 1)
+    }
+}
 
 struct PlaylistHeaderView: View {
     let title: String
