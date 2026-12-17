@@ -24,7 +24,7 @@ struct SpotifyPlaylistDetailView: View {
     @State private var isLoading = true
     @State private var isSyncing = false
     @State private var errorMessage: String?
-    @State private var likedSort: LibrarySongSort = .recentlyAdded
+    @State private var trackSort: LibrarySongSort = .timeAddedNewest
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
 
@@ -61,18 +61,16 @@ struct SpotifyPlaylistDetailView: View {
                     headerView
                         .padding(.bottom, 8)
 
-                    if isLikedSongs {
-                        HStack {
-                            Spacer()
-                            Picker("Sort", selection: $likedSort) {
-                                ForEach(LibrarySongSort.allCases) { sort in
-                                    Text(sort.displayName).tag(sort)
-                                }
+                    HStack {
+                        Spacer()
+                        Picker("Sort", selection: $trackSort) {
+                            ForEach(LibrarySongSort.allCases) { sort in
+                                Text(sort.displayName).tag(sort)
                             }
-                            .pickerStyle(.menu)
                         }
-                        .padding(.horizontal, DesignTokens.screenHPadding)
+                        .pickerStyle(.menu)
                     }
+                    .padding(.horizontal, DesignTokens.screenHPadding)
 
                     if songs.isEmpty {
                         VStack(spacing: 8) {
@@ -109,7 +107,7 @@ struct SpotifyPlaylistDetailView: View {
             await loadFromCache()
             await refreshRemoteIfNeeded()
         }
-        .onChange(of: likedSort) {
+        .onChange(of: trackSort) {
             Task { await loadFromCache() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .spotifyTrackMatched)) { _ in
@@ -231,7 +229,7 @@ struct SpotifyPlaylistDetailView: View {
         do {
             if isLikedSongs {
                 title = "Spotify Liked Songs"
-                let tracks = try await SpotifyLibraryStore.shared.fetchLikedTracks(sort: likedSort)
+                let tracks = try await SpotifyLibraryStore.shared.fetchLikedTracks(sort: trackSort)
                 songs = tracks.toSongItems()
             } else if let playlistId {
                 if let header = try await SpotifyLibraryStore.shared.fetchPlaylist(id: playlistId) {
@@ -239,7 +237,10 @@ struct SpotifyPlaylistDetailView: View {
                     subtitle = header.ownerName
                     thumbnailUrl = header.thumbnailUrl
                 }
-                let tracks = try await SpotifyLibraryStore.shared.fetchPlaylistTracks(playlistId: playlistId)
+                let tracks = try await SpotifyLibraryStore.shared.fetchPlaylistTracks(
+                    playlistId: playlistId,
+                    sort: trackSort
+                )
                 songs = tracks.toSongItems()
             }
             isLoading = false
@@ -271,14 +272,6 @@ struct SpotifyPlaylistDetailView: View {
     }
 
     private func downloadAll() {
-        if isLikedSongs, likedSort != .recentlyAdded {
-            Task {
-                let ordered = (try? await SpotifyLibraryStore.shared.fetchLikedTracks(sort: .recentlyAdded)) ?? []
-                let target = ordered.isEmpty ? Array(songs.reversed()) : Array(ordered.toSongItems().reversed())
-                DownloadManager.shared.enqueueDownloads(songs: target)
-            }
-            return
-        }
         DownloadManager.shared.enqueueDownloads(songs: Array(songs.reversed()))
     }
 }
