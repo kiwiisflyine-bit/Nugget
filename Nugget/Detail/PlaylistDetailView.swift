@@ -8,17 +8,6 @@
 import SwiftUI
 import GRDB
 
-private enum PlaylistTrackSort: String, CaseIterable, Identifiable {
-    case timeAddedAscending = "Time Added (Oldest First)"
-    case timeAddedDescending = "Time Added (Newest First)"
-    case nameAscending = "Name (A to Z)"
-    case nameDescending = "Name (Z to A)"
-    case sizeAscending = "Size (Shortest First)"
-    case sizeDescending = "Size (Longest First)"
-
-    var id: String { rawValue }
-}
-
 // MARK: - View Model
 
 @MainActor
@@ -30,8 +19,8 @@ final class PlaylistDetailViewModel {
     var error: Error?
 
     let autoRoute: AutoPlaylistRoute?
-    var autoSongSort: LibrarySongSort = .recentlyAdded
     var autoTopPeriod: TopPeriod = .allTime
+    var playCounts: [String: Int] = [:]
 
     init(playlistId: String) {
         self.playlistId = playlistId
@@ -113,6 +102,17 @@ final class PlaylistDetailViewModel {
         }
     }
 
+    func loadPlayCounts() async {
+        guard let playlist else { return }
+        do {
+            playCounts = try await DatabaseService.shared.fetchPlayCounts(
+                for: playlist.songs.map(\.videoId)
+            )
+        } catch {
+            Log.playlistDetail.error("Failed to load playlist play counts: \(error)")
+        }
+    }
+
     private func loadLocalPlaylist(entity: PlaylistEntity) async {
         do {
             let songs = try await DatabaseService.shared.fetchAll(
@@ -155,7 +155,7 @@ final class PlaylistDetailViewModel {
             switch route {
             case .likedSongs:
                 title = "Liked Songs"
-                entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
+                entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: .timeAddedNewest)
             case .topSongs(let limit):
                 title = "My Top \(limit)"
                 await SyncBridge.mutations.repairOrphanSongs()
@@ -188,16 +188,6 @@ final class PlaylistDetailViewModel {
     }
 
     func downloadAll(for playlist: PlaylistDetailInfo) {
-        if case .likedSongs = autoRoute, autoSongSort != .recentlyAdded {
-            Task {
-                let ordered = (try? await DatabaseService.shared.fetchAllLikedSongs(sort: .recentlyAdded)) ?? []
-                let songs = ordered.isEmpty
-                    ? Array(playlist.songs.reversed())
-                    : Array(ordered.toSongItems().reversed())
-                DownloadManager.shared.enqueueDownloads(songs: songs)
-            }
-            return
-        }
         DownloadManager.shared.enqueueDownloads(songs: Array(playlist.songs.reversed()))
     }
 }
@@ -366,7 +356,7 @@ struct PlaylistDetailView: View {
     @State private var showAddSongs = false
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
-    @State private var playlistTrackSort: PlaylistTrackSort = .timeAddedAscending
+    @State private var playlistTrackSort: LibrarySongSort = .timeAddedNewest
 
     @Environment(\.dismiss) private var dismiss
 
@@ -422,6 +412,7 @@ struct PlaylistDetailView: View {
             guard viewModel.isLoading else { return }
             await fetchEntity()
             await viewModel.load()
+            await viewModel.loadPlayCounts()
         }
         .detailRouteSheet(item: $pendingRoute)
     }
@@ -441,8 +432,8 @@ struct PlaylistDetailView: View {
 
             playlistSortControls
 
-            if viewModel.autoRoute != nil {
-                autoSortControls
+            if case .topSongs = viewModel.autoRoute {
+                autoPeriodControls
             }
 
             if playlist.songs.isEmpty {
@@ -462,8 +453,8 @@ struct PlaylistDetailView: View {
         HStack {
             Spacer()
             Picker("Sort", selection: $playlistTrackSort) {
-                ForEach(PlaylistTrackSort.allCases) { sort in
-                    Text(sort.rawValue).tag(sort)
+                ForEach(LibrarySongSort.allCases) { sort in
+                    Text(sort.displayName).tag(sort)
                 }
             }
             .pickerStyle(.menu)
@@ -542,7 +533,12 @@ struct PlaylistDetailView: View {
         .sheet(isPresented: $showMoreSheet) {
             PlaylistMoreSheet(
                 playlist: playlist,
-                onSync: { Task { await viewModel.load() } },
+                onSync: {
+                    Task {
+                        await viewModel.load()
+                        await viewModel.loadPlayCounts()
+                    }
+                },
                 onDownload: { viewModel.downloadAll(for: playlist) }
             )
         }
@@ -568,23 +564,12 @@ struct PlaylistDetailView: View {
     }
 
     @ViewBuilder
-    private var autoSortControls: some View {
+    private var autoPeriodControls: some View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
             case .likedSongs:
-                Picker("Sort", selection: Binding(
-                    get: { viewModel.autoSongSort },
-                    set: { viewModel.autoSongSort = $0 }
-                )) {
-                    ForEach(LibrarySongSort.allCases) { sort in
-                        Text(sort.displayName).tag(sort)
-                    }
-                }
-                .pickerStyle(.menu)
-                .onChange(of: viewModel.autoSongSort) {
-                    Task { await viewModel.load() }
-                }
+                EmptyView()
             case .topSongs:
                 Picker("Period", selection: Binding(
                     get: { viewModel.autoTopPeriod },
@@ -596,7 +581,10 @@ struct PlaylistDetailView: View {
                 }
                 .pickerStyle(.menu)
                 .onChange(of: viewModel.autoTopPeriod) {
-                    Task { await viewModel.load() }
+                    Task {
+                        await viewModel.load()
+                        await viewModel.loadPlayCounts()
+                    }
                 }
             case nil:
                 EmptyView()
@@ -608,37 +596,7 @@ struct PlaylistDetailView: View {
 
     private func playlistBySort(_ playlist: PlaylistDetailInfo) -> PlaylistDetailInfo {
         var sortedPlaylist = playlist
-        let indexedSongs = Array(playlist.songs.enumerated())
-
-        switch playlistTrackSort {
-        case .timeAddedAscending:
-            return playlist
-        case .timeAddedDescending:
-            sortedPlaylist.songs = Array(playlist.songs.reversed())
-        case .nameAscending:
-            sortedPlaylist.songs = indexedSongs.sorted {
-                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
-                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedAscending
-            }.map { $0.element }
-        case .nameDescending:
-            sortedPlaylist.songs = indexedSongs.sorted {
-                let comparison = $0.element.title.localizedStandardCompare($1.element.title)
-                return comparison == .orderedSame ? $0.offset < $1.offset : comparison == .orderedDescending
-            }.map { $0.element }
-        case .sizeAscending:
-            sortedPlaylist.songs = indexedSongs.sorted {
-                $0.element.duration == $1.element.duration
-                    ? $0.offset < $1.offset
-                    : $0.element.duration < $1.element.duration
-            }.map { $0.element }
-        case .sizeDescending:
-            sortedPlaylist.songs = indexedSongs.sorted {
-                $0.element.duration == $1.element.duration
-                    ? $0.offset < $1.offset
-                    : $0.element.duration > $1.element.duration
-            }.map { $0.element }
-        }
-
+        sortedPlaylist.songs = playlistTrackSort.sortedSongs(playlist.songs, playCounts: viewModel.playCounts)
         return sortedPlaylist
     }
 
