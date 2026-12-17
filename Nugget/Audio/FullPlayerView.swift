@@ -693,6 +693,26 @@ struct FullPlayerView: View {
                 .frame(width: 40, height: 40)
 
             Button {
+                guard let song = np.currentSong else { return }
+                Task {
+                    if isCurrentSongDownloaded {
+                        await downloadManager.delete(videoId: song.videoId)
+                    } else {
+                        await downloadManager.download(song: song)
+                    }
+                }
+            } label: {
+                Image(systemName: isCurrentSongDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(isCurrentSongDownloaded ? primaryForeground : secondaryForeground)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(np.currentSong == nil)
+            .accessibilityLabel(isCurrentSongDownloaded ? "Remove download" : "Download")
+
+            Button {
                 withAnimation(.easeInOut(duration: 0.18)) {
                     np.isShuffleOn.toggle()
                     if np.isShuffleOn {
