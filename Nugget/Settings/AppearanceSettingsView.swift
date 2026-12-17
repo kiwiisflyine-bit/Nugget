@@ -54,10 +54,15 @@ struct AppearanceSettingsView: View {
 
             Section {
                 SettingsPickerRow("Player Background", icon: "photo", selection: $settings.playerBackgroundStyle)
+                SettingsToggleRow(
+                    "Translucent Playlist Header",
+                    icon: "rectangle.topthird.inset.filled",
+                    isOn: $settings.translucentPlaylistHeader
+                )
             } header: {
-                Text("Player")
+                Text("Player & Playlists")
             } footer: {
-                Text("Opaque uses a solid thumbnail-tinted background; Blur Transparent adds a frosted blur over the underlying view.")
+                Text("Choose whether playlist and liked-song titles use a frosted bar or a colored gradient when scrolling.")
             }
 
             Section {
