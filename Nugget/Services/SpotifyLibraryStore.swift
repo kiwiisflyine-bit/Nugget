@@ -12,8 +12,30 @@ import GRDB
 actor SpotifyLibraryStore {
     static let shared = SpotifyLibraryStore()
     private let db = DatabaseService.shared
+    private static let matchVersionKey = "spotify.trackMatchVersion"
+    private static let currentMatchVersion = 2
+    private var didEnsureMatchVersion = false
 
     private init() {}
+
+    /// One-time invalidation of cached YouTube mappings produced by the older
+    /// loose matcher so stale/wrong matches re-resolve cleanly.
+    private func ensureMatchVersionCurrent() async {
+        guard !didEnsureMatchVersion else { return }
+        didEnsureMatchVersion = true
+        let storedVersion = UserDefaults.standard.integer(forKey: Self.matchVersionKey)
+        guard storedVersion < Self.currentMatchVersion else { return }
+        do {
+            try await db.write { db in
+                try db.execute(sql: "UPDATE spotify_track SET youtube_video_id = NULL WHERE youtube_video_id IS NOT NULL")
+            }
+            UserDefaults.standard.set(Self.currentMatchVersion, forKey: Self.matchVersionKey)
+            Log.spotify.info("Cleared legacy Spotify->YouTube match cache (version \(storedVersion) -> \(Self.currentMatchVersion))")
+        } catch {
+            didEnsureMatchVersion = false
+            Log.spotify.error("Failed to reset legacy Spotify->YouTube match cache: \(error)")
+        }
+    }
 
     // MARK: - Reads
 
@@ -48,7 +70,8 @@ actor SpotifyLibraryStore {
     }
 
     func fetchLikedTracks(sort: LibrarySongSort = .timeAddedNewest) async throws -> [SpotifyTrackEntity] {
-        try await db.read { db in
+        await ensureMatchVersionCurrent()
+        return try await db.read { db in
             var request = SpotifyTrackEntity.filter(Column("liked") == true)
             switch sort {
             case .timeAddedNewest:
@@ -80,6 +103,7 @@ actor SpotifyLibraryStore {
         playlistId: String,
         sort: LibrarySongSort = .timeAddedNewest
     ) async throws -> [SpotifyTrackEntity] {
+        await ensureMatchVersionCurrent()
         let orderBy: String
         switch sort {
         case .timeAddedNewest:
@@ -116,7 +140,8 @@ actor SpotifyLibraryStore {
     }
 
     func fetchAlbumTracks(albumId: String) async throws -> [SpotifyTrackEntity] {
-        try await db.fetchAll(
+        await ensureMatchVersionCurrent()
+        return try await db.fetchAll(
             SpotifyTrackEntity.self,
             sql: """
                 SELECT t.* FROM spotify_track t
@@ -133,18 +158,29 @@ actor SpotifyLibraryStore {
     }
 
     func fetchTrack(id: String) async throws -> SpotifyTrackEntity? {
-        try await db.fetchOne(SpotifyTrackEntity.self, key: id)
+        await ensureMatchVersionCurrent()
+        return try await db.fetchOne(SpotifyTrackEntity.self, key: id)
     }
 
     func findTrack(byYouTubeVideoId videoId: String) async throws -> SpotifyTrackEntity? {
-        try await db.read { db in
+        await ensureMatchVersionCurrent()
+        return try await db.read { db in
             try SpotifyTrackEntity
                 .filter(Column("youtube_video_id") == videoId)
                 .fetchOne(db)
         }
     }
 
+    func fetchLikedTrackMappings() async throws -> [(spotifyId: String, youtubeVideoId: String?)] {
+        await ensureMatchVersionCurrent()
+        let rows = try await db.read { db in
+            try SpotifyTrackEntity.filter(Column("liked") == true).fetchAll(db)
+        }
+        return rows.map { (spotifyId: $0.id, youtubeVideoId: $0.youtubeVideoId) }
+    }
+
     func fetchLikedIdMap() async throws -> [String: Bool] {
+        await ensureMatchVersionCurrent()
         let rows = try await db.read { db in
             try SpotifyTrackEntity.filter(Column("liked") == true).fetchAll(db)
         }
@@ -383,6 +419,7 @@ actor SpotifyLibraryStore {
 
     @discardableResult
     func recordPlay(videoId: String) async throws -> Bool {
+        await ensureMatchVersionCurrent()
         let spotifyId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: videoId)
         let targetTrack: SpotifyTrackEntity? = try await db.read { db in
             if let spotifyId {
@@ -408,6 +445,7 @@ actor SpotifyLibraryStore {
     }
 
     func recordPlay(track: SpotifyTrackEntity, youtubeVideoId: String?) async throws {
+        await ensureMatchVersionCurrent()
         try await db.write { db in
             let existing = try SpotifyTrackEntity.fetchOne(db, key: track.id)
             var merged = existing ?? track
@@ -422,6 +460,7 @@ actor SpotifyLibraryStore {
     }
 
     func saveMatchedYouTubeVideoId(_ videoId: String, forSpotifyTrackId trackId: String) async throws {
+        await ensureMatchVersionCurrent()
         try await db.write { db in
             try db.execute(
                 sql: "UPDATE spotify_track SET youtube_video_id = ? WHERE id = ?",
