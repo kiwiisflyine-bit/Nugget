@@ -236,7 +236,8 @@ actor SpotifyLibraryService {
            let tracksV2 = ((json["data"] as? [String: Any])?["searchV2"] as? [String: Any])?["tracksV2"] as? [String: Any],
            let items = tracksV2["items"] as? [[String: Any]] {
             let parsed = items.compactMap { entry -> SpotifyTrackEntity? in
-                guard let data = (entry["item"] as? [String: Any])?["data"] as? [String: Any] else { return nil }
+                let data = ((entry["item"] as? [String: Any])?["data"] as? [String: Any]) ?? (entry["data"] as? [String: Any])
+                guard let data else { return nil }
                 return parsePathfinderTrack(data)
             }
             if !parsed.isEmpty {
@@ -396,22 +397,89 @@ actor SpotifyLibraryService {
                 updatedAt: Date()
             )
         }
+        let rawArtist = song.artists.map(\.name).joined(separator: ", ")
+        let effectiveDuration = song.duration > 0 ? song.duration : (DurationCache.get(song.videoId) ?? 0)
+
         if let byYouTube = try? await SpotifyLibraryStore.shared.findTrack(byYouTubeVideoId: song.videoId) {
-            return byYouTube
+            if song.title.isEmpty || rawArtist.isEmpty || SpotifyMatchScorer.isConfidentMatch(
+                wantTitle: song.title,
+                wantArtist: rawArtist,
+                wantAlbum: song.album,
+                wantDuration: effectiveDuration,
+                gotTitle: byYouTube.title,
+                gotArtists: SpotifyMatchScorer.splitArtists(byYouTube.artistName),
+                gotAlbum: byYouTube.albumName,
+                gotDuration: byYouTube.duration,
+                targetIsYouTube: false
+            ) {
+                return byYouTube
+            }
+            Log.spotify.warning(
+                "Clearing stale YouTube->Spotify mapping \(song.videoId) -> \(byYouTube.id) ('\(byYouTube.title)' vs '\(song.title)')"
+            )
+            try? await SpotifyLibraryStore.shared.clearYouTubeMatch(forSpotifyTrackId: byYouTube.id)
         }
-        let artist = song.artists.first?.name ?? ""
-        let query = "\(CanvasText.cleanedTrack(song.title)) \(artist)".trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return nil }
-        let hits = await searchTracks(query: query, limit: 8)
-        let normTitle = CanvasText.normalized(CanvasText.cleanedTrack(song.title))
-        let matched = hits.first(where: { CanvasText.normalized(CanvasText.cleanedTrack($0.title)) == normTitle }) ?? hits.first
-        if var found = matched {
+
+        let queries = SpotifyMatchScorer.buildSearchQueries(
+            title: song.title,
+            artist: rawArtist,
+            album: song.album
+        )
+        guard !queries.isEmpty else { return nil }
+
+        var bestTrack: SpotifyTrackEntity?
+        var bestScore = Int.min
+        var bestIsHighConfidence = false
+        var seenTrackIds = Set<String>()
+
+        for query in queries {
+            let hits = await searchTracks(query: query, limit: 15)
+            for (index, candidate) in hits.enumerated() where seenTrackIds.insert(candidate.id).inserted {
+                guard let ranked = SpotifyMatchScorer.score(
+                    wantTitle: song.title,
+                    wantArtist: rawArtist,
+                    wantAlbum: song.album,
+                    wantDuration: effectiveDuration,
+                    wantExplicit: song.isExplicit ? true : nil,
+                    gotTitle: candidate.title,
+                    gotArtists: SpotifyMatchScorer.splitArtists(candidate.artistName),
+                    gotAlbum: candidate.albumName,
+                    gotDuration: candidate.duration,
+                    gotExplicit: candidate.isExplicit,
+                    gotIsMusicVideo: false,
+                    gotMusicVideoType: nil,
+                    resultIndex: index,
+                    targetIsYouTube: false
+                ) else { continue }
+
+                if ranked.score > bestScore {
+                    bestScore = ranked.score
+                    bestTrack = candidate
+                    bestIsHighConfidence = ranked.isHighConfidence
+                }
+            }
+            if bestIsHighConfidence {
+                break
+            }
+        }
+
+        if var found = bestTrack {
             if !SpotifyTrackMatcher.isSyntheticId(song.videoId) {
                 found.youtubeVideoId = song.videoId
-                try? await SpotifyLibraryStore.shared.saveMatchedYouTubeVideoId(song.videoId, forSpotifyTrackId: found.id)
+                try? await SpotifyLibraryStore.shared.saveMatchedYouTubeVideoId(
+                    song.videoId,
+                    forSpotifyTrackId: found.id
+                )
             }
+            Log.spotify.info(
+                "Matched YouTube '\(song.title)' by '\(rawArtist)' (\(song.videoId)) -> Spotify \(found.id) ('\(found.title)' score=\(bestScore))"
+            )
             return found
         }
+
+        Log.spotify.warning(
+            "No confident Spotify match for '\(song.title)' by '\(rawArtist)' album='\(song.album ?? "")' dur=\(effectiveDuration)s"
+        )
         return nil
     }
 
@@ -1315,7 +1383,7 @@ actor SpotifyLibraryService {
         let ms = ((data["trackDuration"] as? [String: Any])?["totalMilliseconds"] as? NSNumber)?.intValue
             ?? ((data["duration"] as? [String: Any])?["totalMilliseconds"] as? NSNumber)?.intValue
             ?? 0
-        let durationSeconds = max(0, ms / 1000)
+        let durationSeconds = max(0, Int((Double(ms) / 1000).rounded()))
 
         let album = data["albumOfTrack"] as? [String: Any]
         let albumName = (album?["name"] as? String) ?? fallbackAlbumName
@@ -1377,7 +1445,7 @@ actor SpotifyLibraryService {
             artistName: artists.isEmpty ? "Unknown Artist" : artists.joined(separator: ", "),
             albumName: (album?["name"] as? String) ?? fallbackAlbumName,
             albumId: (album?["id"] as? String) ?? fallbackAlbumId,
-            duration: max(0, ms / 1000),
+            duration: max(0, Int((Double(ms) / 1000).rounded())),
             thumbnailUrl: thumb,
             isExplicit: (dict["explicit"] as? Bool) ?? false,
             liked: false,
