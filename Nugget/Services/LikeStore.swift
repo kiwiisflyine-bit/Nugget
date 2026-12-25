@@ -121,18 +121,19 @@ class LikeStore: ObservableObject {
 
         let spotifyConnected = SpotifyAccountStore.shared.isLoggedIn
         if spotifyConnected {
-            let spotifyMap = (try? await SpotifyLibraryStore.shared.fetchLikedIdMap()) ?? [:]
-            for (key, isTrackLiked) in spotifyMap where isTrackLiked {
-                spDict[key] = true
-                combined[key] = true
-                if let spId = SpotifyTrackEntity.spotifyTrackId(fromSynthetic: key) {
-                    spDict[spId] = true
-                    vidToSp[key] = spId
-                    if key != spId {
-                        spToVid[spId] = key
-                    }
-                } else {
-                    vidToSp[key] = key
+            let mappings = (try? await SpotifyLibraryStore.shared.fetchLikedTrackMappings()) ?? []
+            for entry in mappings {
+                let spId = entry.spotifyId
+                let syntheticId = SpotifyTrackEntity.syntheticPrefix + spId
+                spDict[spId] = true
+                spDict[syntheticId] = true
+                combined[syntheticId] = true
+                vidToSp[syntheticId] = spId
+                if let ytId = entry.youtubeVideoId, !ytId.isEmpty {
+                    spDict[ytId] = true
+                    combined[ytId] = true
+                    vidToSp[ytId] = spId
+                    spToVid[spId] = ytId
                 }
             }
         }
